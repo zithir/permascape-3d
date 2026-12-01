@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { BookOpen, Package, CalendarDays, Droplets, ClipboardCheck, Search, TreePine, TreeDeciduous, Trees, CheckCircle2, AlertTriangle, Lightbulb, ArrowRight, Leaf, Sun, Droplet } from 'lucide-react';
-import { Sheet, Chip, Ring, Btn, Stat, Segmented } from './ui';
+import { BookOpen, Package, Plus, Pencil, Copy, Trash2, Sprout, CalendarDays, Droplets, ClipboardCheck, Search, TreePine, TreeDeciduous, Trees, CheckCircle2, AlertTriangle, Lightbulb, ArrowRight, Leaf, Sun, Droplet } from 'lucide-react';
+import { Sheet, Chip, Ring, Btn, Stat, Segmented, ConfirmBtn } from './ui';
+import { PlantEditor, copyOf } from './PlantEditor';
+import { fetchCustomPlants, saveCustomPlants } from '../lib/api';
 import { SPECIES_BY_ID, LAYER_NAMES, zoneFit, seasonalMonth, Species, Layer } from '../lib/plants';
-import { CATEGORY_NAMES, PLANT_PACKS, CORE_PACK, suggestedPacks } from '../lib/library';
+import { CATEGORY_NAMES, PLANT_PACKS, CORE_PACK, CUSTOM_PACK_NAME, suggestedPacks, customPlants, setCustomPlants, isCustom } from '../lib/library';
 import { useActiveSpecies } from './useLibrary';
 import { advise, rangesText, SiteClimate, Advice } from '../lib/advisor';
 import { monthTasks } from '../lib/summary';
@@ -16,10 +18,35 @@ const FUNCTIONS = ['fruit', 'nut', 'nitrogen fixer', 'pollinator', 'dynamic accu
 
 // ---------------------------------------------------------------- plant library
 
-export function PlantLibrary({ sc, site, packs, onPacks, onClose, onUse }: {
+export function PlantLibrary({ sc, site, packs, onPacks, onClose, onUse, onCustomChange, ai }: {
   sc: SiteClimate | null; site: Site; packs: readonly string[]; onPacks: (ids: string[]) => void; onClose: () => void; onUse: (id: string, how: 'plant' | 'guild' | 'hedge') => void;
+  /** a custom plant was added, changed or deleted (the project stores copies of the ones it uses) */
+  onCustomChange?: () => void;
+  /** Claude Code is set up, so Permie can fill in a new plant from its name */
+  ai?: boolean | null;
 }) {
   const SPECIES = useActiveSpecies();
+  const [mine, setMine] = useState(false);
+  const [editing, setEditing] = useState<{ start: Species | null; from?: Species } | null>(null);
+  const [libErr, setLibErr] = useState<string | null>(null);
+  const myCount = SPECIES.filter(isCustom).length;
+  // My plants are stored on the server: always write the whole list from what the server has now,
+  // so two open windows cannot drop each other's plants
+  const writeCustom = async (change: (list: Species[]) => Species[]) => {
+    const now = await fetchCustomPlants().catch(() => [...customPlants()]);
+    const next = change(now);
+    await saveCustomPlants(next);
+    setCustomPlants(next);
+    onCustomChange?.();
+  };
+  const saveEdit = async (sp: Species) => {
+    await writeCustom((list) => (list.some((x) => x.id === sp.id) ? list.map((x) => (x.id === sp.id ? sp : x)) : [...list, sp]));
+    setEditing(null); setPick(sp.id);
+  };
+  const remove = async (id: string) => {
+    try { await writeCustom((list) => list.filter((x) => x.id !== id)); setPick(null); setLibErr(null); }
+    catch (e: any) { setLibErr(`Could not delete: ${e.message}`); }
+  };
   const [showPacks, setShowPacks] = useState(false);
   const [q, setQ] = useState('');
   const [layer, setLayer] = useState<Layer | 'all'>('all');
@@ -33,7 +60,7 @@ export function PlantLibrary({ sc, site, packs, onPacks, onClose, onUse }: {
     return m;
   }, [sc, site.soil, SPECIES]);
   const status = (sp: Species) => advice[sp.id]?.status ?? (zoneFit(sp, zone).ok ? 'good' : 'no');
-  const list = SPECIES.filter((sp) => (layer === 'all' || sp.layer === layer)
+  const list = SPECIES.filter((sp) => (!mine || isCustom(sp)) && (layer === 'all' || sp.layer === layer)
     && (!fn || sp.functions.some((f) => f.toLowerCase().includes(fn === 'ground cover' ? 'ground' : fn)) || (fn === 'ground cover' && sp.layer === 'groundcover'))
     && (!q || (sp.name + ' ' + sp.latin + ' ' + sp.functions.join(' ') + ' ' + CATEGORY_NAMES[sp.category]).toLowerCase().includes(q.toLowerCase()))
     && (!onlyHere || status(sp) !== 'no'))
@@ -41,7 +68,8 @@ export function PlantLibrary({ sc, site, packs, onPacks, onClose, onUse }: {
   const sel = pick ? SPECIES_BY_ID[pick] ?? null : null;
   const selAdv = sel ? advice[sel.id] : null;
   return (
-    <Sheet title="Plant library" subtitle={`${SPECIES.length} plants, judged against ${sc ? `your climate (zone ${sc.zoneLabel}, ${sc.koppen?.name ?? ''})` : 'the hardiness zone'}`} icon={BookOpen} onClose={onClose}>
+    <Sheet title="Plant library" subtitle={`${SPECIES.length} plants, judged against ${sc ? `your climate (zone ${sc.zoneLabel}, ${sc.koppen?.name ?? ''})` : 'the hardiness zone'}`} icon={BookOpen} onClose={onClose}
+      actions={<Btn kind="primary" className="py-2 px-3.5" onClick={() => setEditing({ start: null })} data-add-plant><Plus size={14} /> Add a plant</Btn>}>
       <div className="flex h-full min-h-0">
         <div className="flex-1 min-w-0 flex flex-col">
           <div className="px-6 pt-4 pb-3 space-y-3 border-b hairline">
@@ -55,6 +83,7 @@ export function PlantLibrary({ sc, site, packs, onPacks, onClose, onUse }: {
                 {Object.entries(LAYER_NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
               {sc && <Chip active={onlyHere} onClick={() => setOnlyHere(!onlyHere)}>Grows here</Chip>}
+              <Chip active={mine} onClick={() => setMine(!mine)}><span data-my-plants className="inline-flex items-center gap-1"><Sprout size={12} /> {CUSTOM_PACK_NAME} ({myCount})</span></Chip>
               <Chip active={showPacks} onClick={() => setShowPacks(!showPacks)}><span data-packs-button className="inline-flex items-center gap-1"><Package size={12} /> Plant packs ({packs.length})</span></Chip>
             </div>
             {showPacks && <PackList site={site} packs={packs} onPacks={onPacks} />}
@@ -64,6 +93,12 @@ export function PlantLibrary({ sc, site, packs, onPacks, onClose, onUse }: {
           </div>
           <div className="flex-1 overflow-y-auto scroll-thin p-6">
             <div className="text-xs text-zinc-400 mb-3">{list.length} plants</div>
+            {mine && myCount === 0 && (
+              <div className="rounded-2xl border border-dashed border-white/15 p-6 text-center text-sm text-zinc-300 space-y-3 max-w-lg">
+                <p>No plants of your own yet. Add one from scratch, or open any plant in the library and press <b>Copy and edit</b> to start from its climate data.</p>
+                <Btn kind="primary" className="mx-auto" onClick={() => setEditing({ start: null })}><Plus size={14} /> Add a plant</Btn>
+              </div>
+            )}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-3">
               {list.map((sp) => {
                 const st = status(sp);
@@ -90,7 +125,8 @@ export function PlantLibrary({ sc, site, packs, onPacks, onClose, onUse }: {
             <div>
               <div className="font-display text-2xl text-zinc-50 leading-tight">{sel.name}</div>
               <div className="text-sm italic text-zinc-400">{sel.latin}</div>
-              {sel.pack && <div className="text-[11px] text-zinc-500 mt-0.5">From the {PLANT_PACKS.find((p) => p.id === sel.pack)?.name} pack</div>}
+              {sel.pack && !isCustom(sel) && <div className="text-[11px] text-zinc-500 mt-0.5">From the {PLANT_PACKS.find((p) => p.id === sel.pack)?.name} pack</div>}
+              {isCustom(sel) && <div className="text-[11px] text-emerald-300/80 mt-0.5 flex items-center gap-1"><Sprout size={11} /> {customPlants().some((c) => c.id === sel.id) ? `One of ${CUSTOM_PACK_NAME}` : 'Kept with this project (deleted from My plants)'}</div>}
               <div className={`mt-2 inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${STATUS[status(sel)].cls}`}>{STATUS[status(sel)].label}</div>
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -117,9 +153,16 @@ export function PlantLibrary({ sc, site, packs, onPacks, onClose, onUse }: {
               {['fruit-tree', 'nut-tree'].includes(sel.category) && <Btn className="w-full py-2" onClick={() => onUse(sel.id, 'guild')}><TreeDeciduous size={14} /> Plant as a guild</Btn>}
               {sel.heightM >= 4 && sel.life === 'perennial' && <Btn className="w-full py-2" onClick={() => onUse(sel.id, 'hedge')}><Trees size={14} /> Use in a hedgerow</Btn>}
             </div>
+            <div className="flex flex-wrap gap-2 border-t hairline pt-3 [&>button]:whitespace-nowrap">
+              {customPlants().some((c) => c.id === sel.id) && <Btn className="flex-1" onClick={() => setEditing({ start: structuredClone(sel) })} data-edit-plant><Pencil size={13} /> Edit</Btn>}
+              <Btn className="flex-1" onClick={() => setEditing({ start: copyOf(sel), from: sel })} data-copy-plant title="Make your own plant starting from this one's climate data"><Copy size={13} /> Copy and edit</Btn>
+              {customPlants().some((c) => c.id === sel.id) && <ConfirmBtn className="flex-1" confirmText="Delete it?" onConfirm={() => remove(sel.id)} title="Delete from My plants. Plants already on a design stay."><Trash2 size={13} /> Delete</ConfirmBtn>}
+            </div>
+            {libErr && <div className="text-xs text-red-300">{libErr}</div>}
           </aside>
         )}
       </div>
+      {editing && <PlantEditor ai={ai} start={editing.start} from={editing.from} onSave={saveEdit} onClose={() => setEditing(null)} />}
     </Sheet>
   );
 }

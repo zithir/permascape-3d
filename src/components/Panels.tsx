@@ -23,7 +23,8 @@ import type { WatchItem } from '../lib/season';
 import { CloudLightning, Snowflake, Map as MapIcon2 } from 'lucide-react';
 import { Compass, Fence, PawPrint, Rows3, Trees, TreeDeciduous } from 'lucide-react';
 import type { Animal, SectorType } from '../lib/types';
-import { ROOF_COLORS, ELEVATION_RANGE, elevationOf, type RoofPitch } from '../lib/types';
+import { ROOF_COLORS, ELEVATION_RANGE, elevationOf, type RoofPitch, FENCE_TYPES, FENCE_HEIGHT, fenceSpec, type FenceType } from '../lib/types';
+import { fenceParts } from '../lib/fence3d';
 import { EDITABLE_KINDS, RING_KINDS, editNodes, storedPoints, simplifyNodes } from '../lib/drawing';
 import { money, currency } from '../lib/money';
 
@@ -31,6 +32,7 @@ export interface ToolOpts {
   brushSize: number; brushStrength: number; flattenHeight: number;
   bermWidth: number; bermHeight: number; swaleWidth: number; swaleDepth: number; withBerm: boolean; swaleLength: number;
   pathWidth: number; zoneNumber: number; species: string;
+  fenceType: FenceType; fenceHeight: number;
   guildTree: string; hedgeTall: string; hedgeLow: string; sectorType: SectorType; sectorSpread: number;
   keylineSpacing: number; keylineCount: number; paddockAnimal: Animal; paddockHead: number;
   buildingW: number; buildingD: number; buildingH: number; tankL: number; pondR: number; pondDepth: number; gardenW: number; gardenD: number;
@@ -42,6 +44,7 @@ export const DEFAULT_TOOL_OPTS: ToolOpts = {
   brushSize: 8, brushStrength: 40, flattenHeight: 0,
   bermWidth: 2, bermHeight: 0.6, swaleWidth: 1.2, swaleDepth: 0.5, withBerm: true, swaleLength: 40,
   pathWidth: 1.5, zoneNumber: 1, species: 'apple',
+  fenceType: 'wire', fenceHeight: FENCE_TYPES.wire.height,
   guildTree: 'apple', hedgeTall: '', hedgeLow: '', sectorType: 'wind', sectorSpread: 50, keylineSpacing: 8, keylineCount: 4, paddockAnimal: 'chickens', paddockHead: 6,
   buildingW: 8, buildingD: 10, buildingH: 3, tankL: 10000, pondR: 6, pondDepth: 1.5, gardenW: 1.2, gardenD: 4,
   lineMode: { fence: 'straight' },
@@ -194,8 +197,9 @@ export function ToolPanel({ tool, o, set, water, setWater, units, site, grid, fi
   }
   if (tool === 'fence') return (
     <SidebarPanel title="Fence" icon={Fence}>
+      <FenceFields type={o.fenceType} height={o.fenceHeight} units={units} onChange={(t, h) => set({ fenceType: t, fenceHeight: h })} />
       <LineMode tool={tool} o={o} set={set} />
-      <p className="text-xs text-zinc-400">Posts are drawn every 2.5 m (8 ft) and the length shows when you select it, for ordering wire and posts. Select a fence afterwards to move, add or remove its corners.</p>
+      <p className="text-xs text-zinc-400">It stands in 3D at this height, with a {FENCE_TYPES[o.fenceType].post} at every corner and at most every {L(FENCE_TYPES[o.fenceType].postEvery)} between. The length shows when you select it, for ordering materials. Select a fence afterwards to change its type and height, or to move, add or remove its corners.</p>
     </SidebarPanel>
   );
   if (tool === 'keyline') return (
@@ -558,7 +562,16 @@ export function FeaturePanel({ f, onChange, onDelete, onDuplicate, units, onGuid
           <p className="text-xs text-zinc-500">This is the record of the earthwork. Deleting it keeps the shaped ground; use Undo to take the digging back.</p>
         </>
       )}
-      {f.kind === 'fence' && <Stat label="Length" value={fmtLen(len, units)} sub={`about ${Math.ceil(len / 2.5) + 1} posts at ${units === 'imperial' ? '8 ft' : '2.5 m'}`} />}
+      {f.kind === 'fence' && (() => {
+        const sp = fenceSpec(f);
+        const posts = fenceParts(f).posts;
+        return (
+          <>
+            <FenceFields type={sp.type} height={sp.height} units={units} onChange={(t, h) => onChange({ fenceType: t, height: h })} />
+            <Stat label="Length" value={fmtLen(len, units)} sub={`${posts} ${sp.post}${posts === 1 ? '' : 's'}, at most ${fmtLen(sp.postEvery, units)} apart`} />
+          </>
+        );
+      })()}
       {f.kind === 'keyline' && <Stat label="Length" value={fmtLen(len, units)} sub="Rip, plant or swale along it" />}
       {f.kind === 'sector' && (
         <>
@@ -602,6 +615,20 @@ export function FeaturePanel({ f, onChange, onDelete, onDuplicate, units, onGuid
         <Btn kind="danger" className="flex-1" onClick={onDelete}><Trash2 size={13} /> Delete</Btn>
       </div>
     </SidebarPanel>
+  );
+}
+
+/** A fence's type and height. Picking another type takes that type's usual height. */
+function FenceFields({ type, height, units, onChange }: { type: FenceType; height: number; units: Units; onChange: (t: FenceType, h: number) => void }) {
+  return (
+    <>
+      <Field label="Fence type">
+        <select value={type} onChange={(e) => { const t = e.target.value as FenceType; onChange(t, FENCE_TYPES[t].height); }} className={inputCls} data-fence-type>
+          {(Object.keys(FENCE_TYPES) as FenceType[]).map((k) => <option key={k} value={k}>{FENCE_TYPES[k].label}</option>)}
+        </select>
+      </Field>
+      <Slider label="Height" value={height} min={FENCE_HEIGHT.min} max={FENCE_HEIGHT.max} step={0.1} onChange={(v) => onChange(type, v)} display={fmtLen(height, units)} />
+    </>
   );
 }
 

@@ -688,14 +688,12 @@ export function setEnabledPacks(ids?: readonly string[] | null) {
   const next = PLANT_PACKS.filter((p) => want.has(p.id)).map((p) => p.id);
   if (next.join() === enabled.join()) return;
   enabled = next;
-  active = PLANT_PACKS.filter((p) => want.has(p.id)).flatMap((p) => p.species);
-  version++;
-  listeners.forEach((fn) => fn());
+  recompute();
 }
 
 /** The packs switched on, the core library first. */
 export const enabledPacks = (): readonly string[] => enabled;
-/** The plants to offer: the core library and every switched-on pack. */
+/** The plants to offer: the core library, every switched-on pack and My plants. */
 export const activeSpecies = (): Species[] => active;
 /** Changes whenever the switched-on plants change (for React's useSyncExternalStore). */
 export const libraryVersion = () => version;
@@ -705,4 +703,67 @@ export function subscribeLibrary(fn: () => void) { listeners.add(fn); return () 
 export function suggestedPacks(lat: number | null | undefined, lon: number | null | undefined): string[] {
   if (lat == null || lon == null) return [];
   return PLANT_PACKS.filter((p) => p.regions?.some(([s, n, w, e]) => lat >= s && lat <= n && lon >= w && lon <= e)).map((p) => p.id);
+}
+
+// ================================================================ my plants
+// The designer's own plants, made in the Plant library ("Add a plant", or "Copy and edit" on any
+// plant). They live in the data folder (/api/plants), not in code, are offered in every project
+// like the core library, and the advisor judges them like any other plant. A project file keeps
+// a copy of the ones its design uses (Project.customPlants), so it still opens on another Mac or
+// after a plant is deleted here.
+
+export const CUSTOM_PACK = 'mine';
+export const CUSTOM_PACK_NAME = 'My plants';
+/** Ids of custom plants start with this, so they can never clash with a library or pack plant. */
+export const CUSTOM_PREFIX = 'my-';
+let custom: Species[] = [];
+
+const recompute = () => {
+  const want = new Set(enabled);
+  active = [...PLANT_PACKS.filter((p) => want.has(p.id)).flatMap((p) => p.species), ...custom];
+  version++;
+  listeners.forEach((fn) => fn());
+};
+
+/** Fill in anything an older or hand-edited custom plant is missing, so the advisor never trips on it. */
+export function normalizeCustom(sp: Partial<Species> & { id: string; name: string }): Species {
+  const base: Species = {
+    id: sp.id, name: sp.name, latin: '', category: 'herb', life: 'perennial', pz: [2], layer: 'herb', form: 'clump', deciduous: true,
+    heightM: 1, spreadM: 1, yearsToMature: 2, zoneMin: 4, zoneMax: 9, water: 'medium', sun: 'full',
+    functions: [], harvest: [], prune: [], leaf: '#4f8a34', costUSD: 10,
+  };
+  const out = { ...base, ...sp, pack: CUSTOM_PACK } as Species;
+  if (out.life === 'annual' && !out.crop) out.life = 'perennial';
+  return out;
+}
+
+/** Replace the custom plants (from /api/plants). A removed plant still resolves by id, so a design using it keeps working. */
+export function setCustomPlants(list: readonly Species[]) {
+  custom = list.filter((s) => s && typeof s.id === 'string' && s.id.startsWith(CUSTOM_PREFIX) && s.name).map(normalizeCustom);
+  for (const sp of custom) LIBRARY_BY_ID[sp.id] = sp;
+  recompute();
+}
+
+/** The designer's own plants, as offered. */
+export const customPlants = (): readonly Species[] => custom;
+export const isCustom = (sp: Pick<Species, 'id'>) => sp.id.startsWith(CUSTOM_PREFIX);
+
+/** A project's own copies of custom plants: known by id from now on, but not offered unless they are in My plants. */
+export function rememberPlants(list?: readonly Species[] | null) {
+  for (const sp of list || []) if (sp?.id?.startsWith(CUSTOM_PREFIX) && sp.name && !custom.some((c) => c.id === sp.id)) LIBRARY_BY_ID[sp.id] = normalizeCustom(sp);
+}
+
+/** The custom plants a design uses, to store with the project. */
+export function customPlantsUsed(objects: readonly { species?: string; crop?: string }[]): Species[] {
+  const ids = new Set<string>();
+  for (const o of objects) for (const id of [o.species, o.crop]) if (id && id.startsWith(CUSTOM_PREFIX) && LIBRARY_BY_ID[id]) ids.add(id);
+  return [...ids].map((id) => LIBRARY_BY_ID[id]);
+}
+
+/** A fresh id for a new custom plant, from its name. */
+export function newCustomId(name: string): string {
+  const slug = name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'plant';
+  let id = CUSTOM_PREFIX + slug, n = 2;
+  while (LIBRARY_BY_ID[id]) id = `${CUSTOM_PREFIX}${slug}-${n++}`;
+  return id;
 }

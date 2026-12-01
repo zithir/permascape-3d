@@ -366,6 +366,45 @@ try {
   await clickSel('[data-pack=eu-trees] input');
   check('and switching it off takes them away again', !!(await until(`!document.querySelector('[data-species=norwayspruce]')`, 5000)));
   await clickSel('[data-packs-button]');
+  // My plants: copy a library plant, rename it, save; it is offered and judged; edit; delete
+  await clickSel('[data-species=apple]');
+  await clickSel('[data-copy-plant]');
+  check('copy and edit opens the plant editor', !!(await until(`!!document.querySelector('[data-plant-editor]')`, 3000)));
+  await typeInto('[data-plant-field=name]', 'Bramley test apple');
+  await typeInto('[data-plant-field=heightM]', '7');
+  await shot('08b-plant-editor');
+  await clickSel('[data-plant-save]');
+  check('the new plant is in My plants', !!(await until(`!document.querySelector('[data-plant-editor]') && !!document.querySelector('[data-species=my-bramley-test-apple]')`, 5000)));
+  check('and stored on the server', (await (await fetch(`${B}/api/plants`)).json()).plants.some((p) => p.id === 'my-bramley-test-apple' && p.heightM === 7 && p.chill));
+  check('it is judged against this climate', !!(await until(`document.querySelector('[data-plant-detail]')?.textContent.includes('On your land')`, 3000)));
+  await shot('08b-my-plant');
+  await clickSel('[data-edit-plant]');
+  await typeInto('[data-plant-field=name]', 'Bramley apple, edited');
+  await clickSel('[data-plant-save]');
+  check('editing renames it in place', !!(await until(`document.querySelector('[data-species=my-bramley-test-apple]')?.textContent.includes('edited')`, 5000)));
+  await clickSel('[data-add-plant]');
+  await clickSel('[data-plant-save]');
+  check('a plant without a name is refused', !!(await until(`!!document.querySelector('[data-plant-error]')`, 2000)));
+  await clickText('button', 'Cancel');
+  await clickSel('[data-species=my-bramley-test-apple]');
+  await clickText('[data-plant-detail] button', 'Delete');
+  await clickText('[data-plant-detail] button', 'Delete it?');
+  check('deleting takes it out of My plants', !!(await until(`!document.querySelector('[data-species=my-bramley-test-apple]')`, 5000)) && (await (await fetch(`${B}/api/plants`)).json()).plants.length === 0);
+  // Permie fills in a plant from its name; an ambiguous name offers the matches (canned answers)
+  await clickSel('[data-add-plant]');
+  await typeInto('[data-plant-field=name]', 'Bay');
+  await clickSel('[data-plant-fill-button]');
+  check('an ambiguous name offers the plants it could mean', !!(await until(`document.querySelectorAll('[data-plant-match]').length === 2`, 5000)));
+  await clickSel('[data-plant-match="Laurus nobilis"]');
+  check('picking one fills in the form', !!(await until(`!!document.querySelector('[data-plant-filled]') && document.querySelector('[data-plant-field=latin]').value === 'Laurus nobilis' && document.querySelector('[data-plant-field=heightM]').value === '8'`, 5000)));
+  await shot('08c-permie-fill');
+  await clickSel('[data-plant-save]');
+  // a zone 8 plant on a zone 6 site: saved and shown, though "Grows here" hides its card
+  check('and it saves to My plants', !!(await until(`!document.querySelector('[data-plant-editor]') && document.querySelector('[data-plant-detail]')?.textContent.includes('Bay laurel')`, 5000))
+    && (await (await fetch(`${B}/api/plants`)).json()).plants.some((p) => p.id === 'my-bay-laurel' && p.latin === 'Laurus nobilis'));
+  await clickText('[data-plant-detail] button', 'Delete');
+  await clickText('[data-plant-detail] button', 'Delete it?');
+  await until(`!document.querySelector('[data-plant-detail]')`, 5000);
   await clickSel('[data-species=apple]');
   check('a plant shows its calendar for this land', !!(await until(`!!document.querySelector('[data-plant-detail]') && document.querySelector('[data-plant-detail]').textContent.includes('On your land')`, 5000)));
   await shot('08-library');

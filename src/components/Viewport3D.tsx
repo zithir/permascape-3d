@@ -2,10 +2,11 @@ import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
-import type { LayerId, SiteObject } from '../lib/types';
+import type { Feature, LayerId, SiteObject } from '../lib/types';
 import { LAYER_OF } from '../lib/types';
 import { Grid, heightAt } from '../lib/terrain';
 import { buildObject, ModelContext } from '../lib/models';
+import { buildFence } from '../lib/fence3d';
 import { sunVector } from '../lib/sun';
 import { insertNode, removeNode, midpoints, Pt } from '../lib/drawing';
 import { Quad, squareToQuad, invert, groundToImage, onImage, centre, moveQuad, scaleQuad, rotateQuad, quadAngle, isConvex } from '../lib/imageLayers';
@@ -56,6 +57,10 @@ interface Props {
   mapCanvas: HTMLCanvasElement;
   mapVersion: number;
   objects: SiteObject[];
+  /** fences shown standing in 3D (the caller leaves them out when their layer is off) */
+  fences?: Feature[];
+  /** the selected line or shape, so its fence glows */
+  selectedFeatureId?: string | null;
   modelCtx: ModelContext;
   selectedId: string | null;
   layers: Record<LayerId, boolean>;
@@ -137,6 +142,8 @@ const Viewport3D = forwardRef<ViewportHandle, Props>((props, ref) => {
     scene.add(objectsGroup);
     const linesGroup = new THREE.Group();
     scene.add(linesGroup);
+    const fencesGroup = new THREE.Group(); // not picked by clicks: a fence is selected on its line, like any shape
+    scene.add(fencesGroup);
 
     const brushMesh = new THREE.Mesh(
       new THREE.RingGeometry(0.94, 1, 48).rotateX(-Math.PI / 2),
@@ -196,7 +203,7 @@ const Viewport3D = forwardRef<ViewportHandle, Props>((props, ref) => {
     scene.add(waterMesh);
 
     let gridHelper: THREE.GridHelper | null = null;
-    Object.assign(T, { scene, camera, renderer, controls, hemi, sunLight, texture, terrain, skirt, objectsGroup, linesGroup, brushMesh, waterMesh, handlesGroup, alignMesh, particles: [] as any[], objectGroups: {} as Record<string, THREE.Group>, extraDisposables: [] as any[] });
+    Object.assign(T, { scene, camera, renderer, controls, hemi, sunLight, texture, terrain, skirt, objectsGroup, linesGroup, fencesGroup, brushMesh, waterMesh, handlesGroup, alignMesh, particles: [] as any[], objectGroups: {} as Record<string, THREE.Group>, extraDisposables: [] as any[] });
     T.setGridHelper = (size: number, show: boolean) => {
       if (gridHelper) { scene.remove(gridHelper); gridHelper.geometry.dispose(); (gridHelper.material as THREE.Material).dispose(); gridHelper = null; }
       if (!show) return;
@@ -769,6 +776,16 @@ const Viewport3D = forwardRef<ViewportHandle, Props>((props, ref) => {
     }
   }, [objects, modelCtx, selectedId, layers, grid, exaggeration]);
 
+  // ---- fences, standing on the ground ----
+  const fences = props.fences;
+  const selFeature = props.selectedFeatureId ?? null;
+  useEffect(() => {
+    const fg: THREE.Group = three.current.fencesGroup;
+    for (const c of [...fg.children]) { fg.remove(c); c.traverse((m: any) => m.geometry?.dispose()); }
+    const at = (x: number, y: number) => heightAt(grid, x, y);
+    for (const f of fences || []) if (f.kind === 'fence' && f.points.length >= 2) fg.add(buildFence(f, at, exaggeration, f.id === selFeature));
+  }, [fences, selFeature, grid, exaggeration]);
+
   // ---- overlay lines (measure, zone drafts, contour preview) ----
   useEffect(() => {
     const T = three.current;
@@ -818,7 +835,7 @@ const Viewport3D = forwardRef<ViewportHandle, Props>((props, ref) => {
     exportGLB: () => new Promise<Blob>((resolve, reject) => {
       const T = three.current;
       const root = new THREE.Group();
-      root.add(T.terrain.clone(), T.skirt.clone(), T.objectsGroup.clone());
+      root.add(T.terrain.clone(), T.skirt.clone(), T.objectsGroup.clone(), T.fencesGroup.clone());
       new GLTFExporter().parse(root, (res) => resolve(new Blob([res as ArrayBuffer], { type: 'model/gltf-binary' })), (err) => reject(err), { binary: true });
     }),
   }), []);

@@ -32,6 +32,14 @@ the built-in AI designer, can draw a whole first design or answer questions abou
   of its region switched on. Only switched-on plants are offered in the pickers, the zone guide,
   guild and hedgerow suggestions and to Permie; a plant already on the design keeps working
   when its pack is switched off. Packs live in `src/lib/packs/`.
+  **My plants** are your own: "Add a plant" in the Plant library (start as a tree, shrub,
+  perennial or annual), or "Copy and edit" on any plant to start from its chill hours, heat
+  limits and crop timing. They are kept in `plants.json` in the data folder, offered in every
+  project and judged against the climate like the rest. A project keeps a copy of the ones its
+  design uses, so it opens anywhere and a deleted plant stays on the design.
+  "Fill in with Permie" in the plant form looks a plant up by its common or Latin name and fills
+  in every field (a few seconds, Claude Code on this Mac); a name that means several plants, like
+  "bay", lists them to pick from. Nothing is saved until you press Add, and Undo puts the form back.
 - **Calendar**: the next twelve months of jobs from every plant and bed (formative pruning,
   tree guards, spillway walks), and a harvest calendar.
 - **Water**: month-by-month water budget. Reference evaporation by the FAO-56 Hargreaves method

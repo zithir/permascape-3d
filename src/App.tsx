@@ -14,13 +14,13 @@ import { seasonWatch, WatchItem } from './lib/season';
 import { drawPlan } from './lib/planDrawing';
 import { toGeoJSON, toKML, toDXF, boundaryFromFile } from './lib/exportGeo';
 import { BriefSheet, BudgetSheet } from './components/Business';
-import { fetchSurroundings, fetchForecast, fetchProfile, askPermie, Profile } from './lib/api';
+import { fetchSurroundings, fetchForecast, fetchProfile, fetchCustomPlants, askPermie, Profile } from './lib/api';
 import { setCurrency, money } from './lib/money';
 import { usesImperial } from './lib/siteLoader';
 import type { Brief } from './lib/types';
 import { designSummary } from './lib/summary';
 import { LAYER_NAMES, zoneFit } from './lib/plants';
-import { setEnabledPacks, enabledPacks, activeSpecies } from './lib/library';
+import { setEnabledPacks, enabledPacks, activeSpecies, setCustomPlants, rememberPlants, customPlantsUsed } from './lib/library';
 import { useActiveSpecies } from './components/useLibrary';
 import { advise } from './lib/advisor';
 import type { AiAction, AiTurn } from './lib/types';
@@ -176,6 +176,8 @@ export default function App() {
   const warpCache = useRef(new Map<string, HTMLCanvasElement>());
   const [pendingImage, setPendingImage] = useState<File | null>(null);
   const boundaryInput = useRef<HTMLInputElement>(null);
+  // the designer's own plants (My plants), shared by every project
+  useEffect(() => { fetchCustomPlants().then(setCustomPlants).catch(() => {}); }, []);
   useEffect(() => { fetchProfile().then((p) => { setCurrency(p.currency); setProfile(p); }).catch(() => {}); }, [workspace]);
   useEffect(() => { fetch('/api/ai/status').then((r) => r.json()).then((j) => setAiAvailable(!!j.available)).catch(() => setAiAvailable(false)); }, []);
 
@@ -233,6 +235,7 @@ export default function App() {
   // ---------------------------------------------------------------- project open, create, save
   const openProject = useCallback(async (p: Project, sat?: HTMLCanvasElement | null) => {
     const heights = b64ToF32(p.heights);
+    rememberPlants(p.customPlants);
     setProject(p);
     setOriginal(b64ToF32(p.originalHeights));
     const images = initialLayers(p);
@@ -261,7 +264,7 @@ export default function App() {
     if (!project || !design) return null;
     let thumb = project.thumb ?? null;
     if (withThumb) { try { thumb = viewport.current?.screenshot(360, 'image/jpeg') || thumb; } catch { /* keep the old one */ } }
-    return { ...project, settings, heights: f32ToB64(design.heights), objects: design.objects, features: design.features, imageLayers: design.images, thumb };
+    return { ...project, settings, heights: f32ToB64(design.heights), objects: design.objects, features: design.features, imageLayers: design.images, thumb, customPlants: customPlantsUsed(design.objects) };
   }, [project, design, settings]);
 
   const save = useCallback(async (manual = false) => {
@@ -300,6 +303,7 @@ export default function App() {
   const inPhase = (x: { status?: string; phase?: number }) => x.status === 'existing' || (x.phase ?? 1) <= phaseShown;
   const shownObjects = useMemo(() => (design ? (phaseShown >= 3 ? design.objects : design.objects.filter(inPhase)) : []), [design?.objects, phaseShown]);
   const shownFeatures = useMemo(() => (design ? (phaseShown >= 3 ? design.features : design.features.filter(inPhase)) : []), [design?.features, phaseShown]);
+  const shownFences = useMemo(() => (settings.layers.paths ? shownFeatures.filter((f) => f.kind === 'fence') : []), [shownFeatures, settings.layers.paths]);
 
   // ---------------------------------------------------------------- pictures under the design
   const images: ImageLayer[] = design?.images || [];
@@ -740,7 +744,7 @@ export default function App() {
       return;
     }
     if (t === 'fence') {
-      const f: Feature = { id: uid(), kind: 'fence', name: `Fence ${features.filter((x) => x.kind === 'fence').length + 1}`, points: pts };
+      const f: Feature = { id: uid(), kind: 'fence', name: `Fence ${features.filter((x) => x.kind === 'fence').length + 1}`, points: pts, fenceType: opts.fenceType, height: opts.fenceHeight };
       commit({ features: [...features, f] }); if (select) setSel({ kind: 'feature', id: f.id });
       return;
     }
@@ -1535,7 +1539,7 @@ export default function App() {
             <Viewport3D
               ref={viewport}
               grid={grid} exaggeration={settings.exaggeration} mapCanvas={mapCanvas} mapVersion={mapVersion}
-              objects={shownObjects} modelCtx={modelCtx} selectedId={sel?.kind === 'object' ? sel.id : null} layers={settings.layers}
+              objects={shownObjects} fences={shownFences} selectedFeatureId={sel?.kind === 'feature' ? sel.id : null} modelCtx={modelCtx} selectedId={sel?.kind === 'object' ? sel.id : null} layers={settings.layers}
               tool={tool} brush={{ size: opts.brushSize, strength: opts.brushStrength, flattenHeight: opts.flattenHeight }}
               sun={sun} water={water} showGrid={settings.grid} overlayLines={overlayLines}
               onHeightsCommit={(h) => commit({ heights: h })}
@@ -1619,7 +1623,7 @@ export default function App() {
             </div>
           )}
 
-          {workspace === 'plants' && site && <PlantLibrary sc={siteClimate} site={site} packs={enabledPacks()} onPacks={(ids) => setSettings({ plantPacks: ids })} onClose={() => setWorkspace(null)} onUse={usePlantFromLibrary} />}
+          {workspace === 'plants' && site && <PlantLibrary sc={siteClimate} site={site} packs={enabledPacks()} onPacks={(ids) => setSettings({ plantPacks: ids })} onClose={() => setWorkspace(null)} onUse={usePlantFromLibrary} onCustomChange={() => setDirty(true)} ai={aiAvailable} />}
           {workspace === 'brief' && project && <BriefSheet brief={project.brief || {}} goals={project.goals || []} aiAvailable={aiAvailable}
             onChange={(b: Brief) => { setProject((p) => (p ? { ...p, brief: b } : p)); setDirty(true); }} onGoals={(g) => { setProject((p) => (p ? { ...p, goals: g } : p)); setDirty(true); }}
             onClose={() => setWorkspace(null)} onDesign={() => openPermie({ mode: 'design' })} />}

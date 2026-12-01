@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeSources } from './sources.mjs';
-import { askClaude, claudeBinary } from './ai.mjs';
+import { askClaude, claudeBinary, cleanPlant } from './ai.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PERMASCAPE_PORT || 8140);
@@ -96,13 +96,19 @@ async function api(req, res, url) {
   if (p === '/api/ai/status') return send(res, 200, { available: !!claudeBinary(), engine: 'Claude Code on this computer' });
   if (p === '/api/ai' && req.method === 'POST') {
     const body = JSON.parse(await readBody(req, 2 * 1024 * 1024));
-    const mode = ['design', 'critic', 'brief', 'proposal'].includes(body.mode) ? body.mode : 'ask';
+    const mode = ['design', 'critic', 'brief', 'proposal', 'plant'].includes(body.mode) ? body.mode : 'ask';
     const question = String(body.question || '').slice(0, mode === 'brief' ? 20000 : 4000);
-    if ((mode === 'ask' || mode === 'brief') && !question.trim()) return send(res, 400, { error: mode === 'brief' ? 'Paste the client notes first.' : 'Type a question first.' });
+    if ((mode === 'ask' || mode === 'brief' || mode === 'plant') && !question.trim()) return send(res, 400, { error: mode === 'brief' ? 'Paste the client notes first.' : mode === 'plant' ? 'Type a common or Latin name first.' : 'Type a question first.' });
     const proposal = Array.isArray(body.proposal) ? body.proposal.slice(0, 80) : [];
     if (process.env.PERMASCAPE_FAKE_AI) {
       if (mode === 'critic') return send(res, 200, { answer: 'Checked the plants, the water and the siting. Dropped the tank (too close to the swale) and moved it.', drop: proposal.length > 2 ? [2] : [], actions: [{ kind: 'structure', label: 'Rain tank, moved', why: 'Clear of the swale', structure: 'tank', x: -14, y: 6, size: 8000, phase: 1 }], seconds: 0 });
       if (mode === 'brief') return send(res, 200, { answer: 'Filled in the client, people, budget and animals. Still worth asking: how many hours a week they have.', brief: { client: 'Sam and Alex Rivera', people: 4, budget: 25000, years: 3, water: 'well', animals: '2 dairy goats, 15 hens', access: 'Level paths for a bad knee', goals: ['Self-reliant homestead', 'Animals and pasture'] }, actions: [], seconds: 0 });
+      if (mode === 'plant') {
+        // tests: "bay" is ambiguous; anything else comes back as a plant named as asked
+        if (/common name: bay\b/i.test(question) && !/latin name: \S/i.test(question)) return send(res, 200, { answer: 'Bay can mean several plants.', matches: [{ name: 'Bay laurel', latin: 'Laurus nobilis', note: 'evergreen culinary tree' }, { name: 'California bay', latin: 'Umbellularia californica', note: 'West Coast native tree' }], plant: null, actions: [], seconds: 0 });
+        const name = /common name: (.+)/i.exec(question)?.[1]?.trim() || 'Test plant', latin = /latin name: (.+)/i.exec(question)?.[1]?.trim() || 'Testus plantus';
+        return send(res, 200, { answer: 'Filled in from the usual references. Check the price against your nursery.', matches: [], plant: cleanPlant({ name, latin, category: 'fruit-tree', life: 'perennial', layer: 'subcanopy', form: 'round', deciduous: false, heightM: 8, spreadM: 5, yearsToMature: 10, zoneMin: 8, zoneMax: 11, water: 'medium', sun: 'full', pz: [1, 2], functions: ['culinary', 'hedge'], harvest: [1, 2, 3], prune: [6], leaf: '#2f5a2a', costUSD: 25 }), actions: [], seconds: 0 });
+      }
       if (mode === 'proposal') return send(res, 200, { answer: 'Dear Sam and Alex,\n\nThank you for walking the land with me. Test proposal letter.\n\nWarmly,\nYour designer', actions: [], seconds: 0 });
       // tests: a canned, well-formed proposal so the whole apply path runs without a Claude call
       return send(res, 200, { answer: `Test answer for: ${question || mode}`, actions: [
@@ -128,6 +134,28 @@ async function api(req, res, url) {
       return send(res, 200, clean);
     }
     return send(res, 200, fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {});
+  }
+
+  // the designer's own plants ("My plants" in the Plant library), shared by every project
+  if (p === '/api/plants') {
+    const file = path.join(DATA, 'plants.json');
+    if (req.method === 'PUT') {
+      const body = JSON.parse(await readBody(req, 2 * 1024 * 1024));
+      const list = Array.isArray(body?.plants) ? body.plants : null;
+      if (!list || list.length > 2000) return send(res, 400, { error: 'expected { plants: [...] }' });
+      const ids = new Set();
+      for (const sp of list) {
+        if (!sp || typeof sp !== 'object' || typeof sp.id !== 'string' || !/^my-[a-z0-9-]{1,60}$/.test(sp.id) || typeof sp.name !== 'string' || !sp.name.trim()) return send(res, 400, { error: 'every plant needs a name and an id starting with my-' });
+        if (ids.has(sp.id)) return send(res, 400, { error: `two plants share the id ${sp.id}` });
+        ids.add(sp.id);
+      }
+      const tmp = file + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify({ plants: list }, null, 1));
+      fs.renameSync(tmp, file);
+      return send(res, 200, { ok: true, plants: list.length });
+    }
+    try { return send(res, 200, fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { plants: [] }); }
+    catch { return send(res, 500, { error: 'plants.json in the data folder is damaged' }); }
   }
 
   if (p === '/api/projects' && req.method === 'GET') {

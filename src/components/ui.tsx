@@ -62,8 +62,8 @@ export const Btn = ({ children, onClick, kind = 'plain', className = '', title, 
   );
 };
 
-export const Modal = ({ title, onClose, children, wide, subtitle }: { title: string; onClose?: () => void; children: React.ReactNode; wide?: boolean; subtitle?: string }) => (
-  <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-md flex items-center justify-center p-4 no-print" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
+export const Modal = ({ title, onClose, children, wide, subtitle, backdropCloses = true }: { title: string; onClose?: () => void; children: React.ReactNode; wide?: boolean; subtitle?: string; backdropCloses?: boolean }) => (
+  <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-md flex items-center justify-center p-4 no-print" onMouseDown={(e) => { if (backdropCloses && e.target === e.currentTarget) onClose?.(); }}>
     <div className={`bg-zinc-900 border hairline rounded-3xl shadow-glass w-full ${wide ? 'max-w-4xl' : 'max-w-lg'} max-h-[90vh] flex flex-col animate-sheet`}>
       <div className="flex items-start justify-between px-6 pt-5 pb-4 border-b hairline">
         <div>
