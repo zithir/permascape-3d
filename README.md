@@ -157,6 +157,11 @@ Projects are JSON files in `data/projects`.
   fence, path, zone or the property line where it is. Clicking it still selects it, but dragging
   moves the view instead of the element, its corners show no handles, and the Delete key leaves
   it alone (the Delete button still works). Copies come out unlocked.
+- **Raise or sink a structure** (inspector slider): a water tank goes up on a stand (the
+  inspector shows the gravity pressure that buys) or down into the ground as a buried cistern; a
+  building goes on stilts or is dug in; a greenhouse sinks into a pit (a walipini); a hen house
+  and a beehive go up on legs. Anything raised stands on simple timber scaffolding, and the sun
+  study shades from its new height.
 - **Your own pictures under the design** (Layers tab, or when building a new site): lay a drone
   photo, a scanned plan or a hand sketch over the land, in place of or on top of the satellite
   photo. The pictures are a stack (the satellite photo is one of them): reorder, hide, fade,

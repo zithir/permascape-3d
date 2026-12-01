@@ -23,7 +23,7 @@ import type { WatchItem } from '../lib/season';
 import { CloudLightning, Snowflake, Map as MapIcon2 } from 'lucide-react';
 import { Compass, Fence, PawPrint, Rows3, Trees, TreeDeciduous } from 'lucide-react';
 import type { Animal, SectorType } from '../lib/types';
-import { ROOF_COLORS, type RoofPitch } from '../lib/types';
+import { ROOF_COLORS, ELEVATION_RANGE, elevationOf, type RoofPitch } from '../lib/types';
 import { EDITABLE_KINDS, RING_KINDS, editNodes, storedPoints, simplifyNodes } from '../lib/drawing';
 import { money, currency } from '../lib/money';
 
@@ -453,6 +453,21 @@ export function ObjectPanel({ o, onChange, onDelete, onDuplicate, site, units, c
         </div>
       )}
       {o.type === 'tank' && <Slider label="Capacity" value={o.capacityL ?? 10000} min={1000} max={100000} step={500} onChange={(v) => onChange({ capacityL: v })} display={fmtWater(o.capacityL ?? 10000, units)} />}
+      {ELEVATION_RANGE[o.type] && (() => {
+        const [lo, hi] = ELEVATION_RANGE[o.type]!;
+        const e = elevationOf(o);
+        const where = Math.abs(e) < 0.05 ? 'On the ground' : e > 0 ? `${L(e)} up` : `${L(-e)} down`;
+        const label = lo < 0 && hi > 0 ? 'Raise on a stand or sink into the ground' : hi > 0 ? 'Raise on a stand' : 'Sink into the ground';
+        const head = e * 0.0981; // bar per metre of water
+        return (
+          <div className="space-y-1" data-elevation>
+            <Slider label={label} value={e} min={lo} max={hi} step={0.1} onChange={(v) => onChange({ elevation: Math.abs(v) < 0.05 ? undefined : Math.round(v * 10) / 10 })} display={where} />
+            {o.type === 'tank' && e >= 0.5 && <div className="text-xs text-zinc-400">The stand gives about {units === 'imperial' ? `${(head * 14.5).toFixed(1)} psi` : `${head.toFixed(2)} bar`} of gravity pressure at its foot, more at taps further downhill. Every {L(1)} of height adds about {units === 'imperial' ? '1.4 psi' : '0.1 bar'}.</div>}
+            {o.type === 'tank' && e < 0 && <div className="text-xs text-zinc-400">A buried tank stays cool and out of the way, but water comes out with a pump.</div>}
+            {o.type === 'greenhouse' && e < 0 && <div className="text-xs text-zinc-400">A pit greenhouse (walipini): the earth around it holds warmth through the winter. Keep it above the water table and drain the floor.</div>}
+          </div>
+        );
+      })()}
       {o.type === 'pond' && <div className="text-xs text-zinc-400">Radius {L(o.radius ?? 5)}, depth {L(o.depth ?? 1.5)}, holds about {fmtWater(Math.PI * (o.radius ?? 5) ** 2 * (o.depth ?? 1.5) * 500, units)}. Water surface {L(site.base + (o.waterLevel ?? 0))} above sea level.</div>}
       {o.type === 'pond' && catchment && (catchment === 'working' ? <div className="text-xs text-zinc-500">Working out what drains to it...</div> : (
         <div className="grid grid-cols-2 gap-2" data-catchment>

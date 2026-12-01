@@ -45,6 +45,25 @@ export interface SiteObject {
   roofPitch?: RoofPitch; // degrees; ignored for a flat roof
   roofColor?: string;
   locked?: boolean; // cannot be dragged on the map until unlocked
+  // metres above (+) or below (-) the ground under it: a tank on a stand, a buried cistern, a
+  // sunken greenhouse. Only the types in ELEVATION_RANGE take it; a raised one stands on scaffolding.
+  elevation?: number;
+}
+
+/** Which structures can be raised or sunk, and how far (metres, [lowest, highest]). */
+export const ELEVATION_RANGE: Partial<Record<ObjectType, [number, number]>> = {
+  tank: [-2.5, 6], // a buried cistern with its lid at the surface, up to a tall tank stand
+  building: [-3, 4], // earth sheltered, up to a house on stilts
+  greenhouse: [-2.4, 0], // a walipini: a pit greenhouse dug in for winter warmth
+  coop: [0, 2], // a hen house on legs, out of reach of rats; the run stays on the ground
+  hive: [0, 1.5], // a hive stand, off the damp and the ants
+};
+
+/** The elevation an object is drawn at: its own, held inside what its type allows. */
+export function elevationOf(o: SiteObject): number {
+  const r = ELEVATION_RANGE[o.type];
+  if (!r || !o.elevation) return 0;
+  return Math.max(r[0], Math.min(r[1], o.elevation));
 }
 
 export type RoofStyle = 'gable' | 'shed' | 'flat';
