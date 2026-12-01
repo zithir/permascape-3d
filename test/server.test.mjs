@@ -99,3 +99,15 @@ test('serves the app shell', async () => {
   assert.match(await r.text(), /Permascape 3D/);
   assert.equal((await fetch(`${B}/some/deep/link`)).status, 200, 'unknown paths fall back to the app');
 });
+
+test('my plants: empty at first, saved whole, bad ids refused', async () => {
+  assert.deepEqual(await (await fetch(`${B}/api/plants`)).json(), { plants: [] });
+  const plants = [{ id: 'my-bramley', name: 'Bramley apple', latin: 'Malus domestica', heightM: 6 }];
+  const put = await fetch(`${B}/api/plants`, { method: 'PUT', body: JSON.stringify({ plants }) });
+  assert.equal(put.status, 200);
+  assert.deepEqual((await (await fetch(`${B}/api/plants`)).json()).plants, plants);
+  for (const bad of [{ plants: [{ id: 'apple', name: 'Not mine' }] }, { plants: [{ id: 'my-x', name: '' }] }, { plants: [{ id: 'my-x', name: 'a' }, { id: 'my-x', name: 'b' }] }, { nope: 1 }]) {
+    assert.equal((await fetch(`${B}/api/plants`, { method: 'PUT', body: JSON.stringify(bad) })).status, 400, JSON.stringify(bad));
+  }
+  assert.deepEqual((await (await fetch(`${B}/api/plants`)).json()).plants, plants, 'a refused save leaves the list alone');
+});
