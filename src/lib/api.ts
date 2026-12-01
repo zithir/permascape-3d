@@ -1,4 +1,6 @@
 import type { Climate, Soil, Project, Surroundings } from './types';
+import type { Species } from './species';
+import { currency } from './money';
 
 async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, init);
@@ -104,13 +106,24 @@ export const fetchSurroundings = (lat: number, lon: number, size: number) => get
 export interface Forecast { days: { date: string; minC: number; maxC: number; rainMm: number; gustKmh: number }[]; alerts: { event: string; headline: string; ends: string }[]; source: string }
 export const fetchForecast = (lat: number, lon: number) => getJson<Forecast>(`/api/forecast?lat=${lat}&lon=${lon}`);
 export interface Profile { designer?: string; business?: string; contact?: string; website?: string; currency?: string }
+/** The designer's own plants ("My plants"), stored in the data folder for every project. */
+export const fetchCustomPlants = () => getJson<{ plants: Species[] }>('/api/plants').then((r) => r.plants || []);
+export const saveCustomPlants = (plants: Species[]) => getJson<{ ok: boolean }>('/api/plants', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ plants }) });
 export const fetchProfile = () => getJson<Profile>('/api/profile');
 export const saveProfile = (p: Profile) => getJson<Profile>('/api/profile', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(p) });
 
 /** One call to Permie in any mode, with the server's friendly errors passed through. */
-export async function askPermie(body: { mode: 'design' | 'ask' | 'critic' | 'brief' | 'proposal'; question?: string; context?: any; model?: string; proposal?: any[] }) {
+export async function askPermie(body: { mode: 'design' | 'ask' | 'critic' | 'brief' | 'proposal' | 'plant'; question?: string; context?: any; model?: string; proposal?: any[] }) {
   const r = await fetch('/api/ai', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `Permie answered ${r.status}`);
-  return j as { answer: string; actions?: any[]; drop?: number[]; brief?: any; seconds?: number };
+  return j as { answer: string; actions?: any[]; drop?: number[]; brief?: any; seconds?: number; matches?: PlantMatch[]; plant?: Partial<Species> | null };
 }
+
+export interface PlantMatch { name: string; latin: string; note?: string }
+/** Permie fills in a plant from its common or Latin name, or lists what an ambiguous name could mean. */
+export const lookupPlant = (name: string, latin: string, picked = false) => askPermie({
+  mode: 'plant',
+  context: { currency: currency() },
+  question: [`Common name: ${name.trim()}`, `Latin name: ${latin.trim()}`, picked ? 'The person picked this exact plant from a list of matches: return it, with no matches.' : ''].filter(Boolean).join('\n'),
+}).then((r) => ({ note: r.answer, matches: r.matches || [], plant: r.plant || null }));

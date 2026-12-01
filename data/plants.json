@@ -1,0 +1,63 @@
+{
+ "plants": [
+  {
+   "name": "Downy birch",
+   "latin": "Betula pubescens",
+   "category": "timber",
+   "life": "perennial",
+   "layer": "canopy",
+   "form": "round",
+   "deciduous": true,
+   "heightM": 15,
+   "spreadM": 7,
+   "yearsToMature": 30,
+   "zoneMin": 2,
+   "zoneMax": 7,
+   "heatMaxC": 27,
+   "humidOk": true,
+   "dryOk": false,
+   "water": "medium",
+   "sun": "full",
+   "ph": [
+    4.5,
+    7
+   ],
+   "wetOk": true,
+   "droughtOk": false,
+   "spacingM": 4,
+   "firstHarvestYears": 15,
+   "stock": "bare-root or potted sapling",
+   "pz": [
+    4,
+    5
+   ],
+   "functions": [
+    "timber",
+    "wildlife",
+    "pollinator",
+    "medicine",
+    "culinary",
+    "shade tolerant"
+   ],
+   "harvest": [
+    3,
+    4
+   ],
+   "prune": [
+    7,
+    8
+   ],
+   "bloom": [
+    4,
+    5
+   ],
+   "leaf": "#5f9a3c",
+   "flower": "#b9a86a",
+   "costUSD": 25,
+   "notes": "Tough pioneer tree for wet, acid, poor or peaty soils and cold exposed sites. Spring sap can be tapped for syrup or drink, and it supports many insects and birds. Prune in summer, since spring pruning bleeds sap.",
+   "caution": "Pollen is a strong allergen. Fast and shallow rooted, so keep away from drains and foundations.",
+   "id": "my-downy-birch",
+   "pack": "mine"
+  }
+ ]
+}

@@ -79,6 +79,71 @@ const BRIEF_SCHEMA = {
 };
 const PROPOSAL_SCHEMA = { type: 'object', properties: { answer: { type: 'string', description: 'The letter. Plain text with blank lines between paragraphs. No markdown, no em dashes.' } }, required: ['answer'] };
 
+// Plant lookup (My plants editor): fill in a plant's record from its common or Latin name, or
+// list the plants an ambiguous name could mean. The fields are the ones species.ts explains.
+const MONTHS_ARR = { type: 'array', items: { type: 'integer', minimum: 1, maximum: 12 } };
+const COLOR = { type: 'string', description: 'Hex colour like #4f8a34.' };
+export const PLANT_FIELDS = {
+  name: { type: 'string', description: 'Common name, capitalised like "Bay laurel". Keep a cultivar the person named.' },
+  latin: { type: 'string', description: 'Botanical name, with the cultivar in single quotes if one was named.' },
+  category: { type: 'string', enum: ['vegetable', 'herb', 'flower', 'perennial-veg', 'fruit-tree', 'nut-tree', 'berry', 'vine', 'support', 'grain', 'cover', 'pasture', 'timber', 'indoor', 'hedgerow', 'ornamental'] },
+  life: { type: 'string', enum: ['annual', 'biennial', 'perennial'], description: 'How it is grown: tomatoes and basil are annual even where they are perennial in the wild.' },
+  layer: { type: 'string', enum: ['canopy', 'subcanopy', 'shrub', 'herb', 'groundcover', 'vine', 'root'], description: 'Forest garden layer. subcanopy is fruit-tree height.' },
+  form: { type: 'string', enum: ['round', 'conical', 'columnar', 'spreading', 'vase', 'weeping', 'palm', 'shrub', 'clump', 'mat', 'vine'] },
+  deciduous: { type: 'boolean', description: 'false for evergreens.' },
+  heightM: { type: 'number', description: 'Usual mature height in a garden, metres.' },
+  spreadM: { type: 'number', description: 'Usual mature spread, metres.' },
+  yearsToMature: { type: 'number', description: 'Years to full size (0.25 for a fast annual).' },
+  zoneMin: { type: 'number', description: 'Coldest USDA hardiness zone it survives and produces in.' },
+  zoneMax: { type: 'number', description: 'Warmest USDA zone it does well in.' },
+  chill: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: 'Only for plants that need winter chill to fruit: [lowest-chill variety, typical] hours between 0 and 7.2 C.' },
+  heatMaxC: { type: 'number', description: 'Only if heat limits it: the hottest-month mean daily maximum above which it struggles, C.' },
+  humidOk: { type: 'boolean', description: 'false only if humid summers bring disease or rot.' },
+  dryOk: { type: 'boolean', description: 'false only if it needs humid air and struggles in deserts.' },
+  water: { type: 'string', enum: ['low', 'medium', 'high'] },
+  sun: { type: 'string', enum: ['full', 'part', 'shade'], description: 'The least sun it still crops or grows well in.' },
+  ph: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: 'Soil pH range [low, high].' },
+  wetOk: { type: 'boolean', description: 'true if it takes wet or waterlogged ground, false if it rots there.' },
+  droughtOk: { type: 'boolean' },
+  spacingM: { type: 'number', description: 'Planting distance for perennials, metres.' },
+  firstHarvestYears: { type: 'number', description: 'Years from planting to the first real harvest.' },
+  stock: { type: 'string', description: 'How it is usually bought and planted, like "bare-root tree" or "seed".' },
+  pz: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 5 }, description: 'Permaculture zones it belongs in: 0 indoors, 1 kitchen garden, 2 orchard and food forest, 3 main crops and pasture, 4 managed woodland, 5 wild.' },
+  functions: { type: 'array', items: { type: 'string' }, maxItems: 8, description: 'Uses, lower case, preferring these words: fruit, nut, nitrogen fixer, pollinator, dynamic accumulator, windbreak, medicine, drought tolerant, shade tolerant, culinary, wildlife, timber, fodder, ground cover, hedge.' },
+  harvest: { ...MONTHS_ARR, description: 'Northern-hemisphere harvest months, 1 to 12.' },
+  prune: { ...MONTHS_ARR, description: 'Northern-hemisphere pruning months.' },
+  bloom: { ...MONTHS_ARR, description: 'Northern-hemisphere flowering months.' },
+  leaf: COLOR, flower: COLOR, fruit: COLOR,
+  costUSD: { type: 'number', description: 'Typical retail price for one plant (or a packet of seed for annuals), in the currency named in the task.' },
+  notes: { type: 'string', description: 'One or two practical sentences for a designer. No em dashes.' },
+  caution: { type: 'string', description: 'Only if it matters: poisonous, invasive, thorny, allergenic. No em dashes.' },
+  crop: {
+    type: 'object', description: 'Only for annual or biennial vegetables, herbs and flowers grown from seed each year.',
+    properties: {
+      season: { type: 'string', enum: ['cool', 'warm'] },
+      killC: { type: 'number', description: 'Air temperature that kills it, C.' },
+      plantMinC: { type: 'number', description: 'Mean daily air temperature needed at sowing or planting out, C.' },
+      growMaxC: { type: 'number', description: 'Mean daily maximum above which it bolts or will not set, C.' },
+      days: { type: 'integer', description: 'Days to first harvest, from transplanting for transplants.' },
+      method: { type: 'string', enum: ['direct', 'transplant', 'either', 'tuber', 'slips', 'sets', 'fall'] },
+      harvestWeeks: { type: 'integer' }, depthCm: { type: 'number' }, spacingCm: { type: 'number' }, rowCm: { type: 'number' },
+    },
+    required: ['season', 'killC', 'plantMinC', 'growMaxC', 'days', 'method', 'harvestWeeks', 'depthCm', 'spacingCm'],
+  },
+};
+const PLANT_SCHEMA = {
+  type: 'object',
+  properties: {
+    answer: { type: 'string', description: 'One or two lines: what you filled in and anything the person should check against their nursery. Or, with matches, one short sentence on why the name is ambiguous, without asking a question (the app asks). No em dashes.' },
+    matches: {
+      type: 'array', maxItems: 8, description: 'Only when the name could mean clearly different plants: each candidate. Leave empty when the plant is clear.',
+      items: { type: 'object', properties: { name: { type: 'string' }, latin: { type: 'string' }, note: { type: 'string', description: 'A few words that tell it apart, like "evergreen culinary tree, Mediterranean".' } }, required: ['name', 'latin', 'note'] },
+    },
+    plant: { type: 'object', properties: PLANT_FIELDS, required: ['name', 'latin', 'category', 'life', 'layer', 'form', 'deciduous', 'heightM', 'spreadM', 'yearsToMature', 'zoneMin', 'zoneMax', 'water', 'sun', 'pz', 'functions', 'harvest', 'prune', 'leaf', 'costUSD'], description: 'The filled-in plant, only when it is clear which plant is meant.' },
+  },
+  required: ['answer'],
+};
+
 const RULES = `You are Permie, the design assistant inside Permascape 3D, a permaculture site designer.
 You are an experienced permaculture designer (PDC teacher level) who knows Mollison, Holmgren, Yeomans' keyline scale of permanence, Toensmeier and Jacke's forest garden work, and regional extension advice.
 
@@ -131,6 +196,13 @@ ${question ? `Notes from the designer: ${question}` : ''}
 THE LAND, THE BRIEF AND THE DESIGN:
 ${ctx}`;
   }
+  if (mode === 'plant') {
+    return `You fill in a plant record for the plant library of Permascape 3D, a permaculture design app. The app's advisor judges every plant against each site's real climate with these numbers, so give the plant's real tolerances (for the named cultivar if there is one), not advice for one region. Use what horticultural references agree on (RHS, university extension guides, USDA PLANTS, Plants For A Future); when sources differ, take the usual middle value. Leave out an optional field rather than guess it.
+If the Latin name is given, it decides which plant is meant. If only a common name is given and it is used for clearly different plants (like "bay", "myrtle", "cedar", "laurel", "sage" or "mallow" can be), return each candidate in "matches" (most likely first, at most 8) and no plant. Otherwise return the plant and no matches.
+Never use an em dash or en dash. Prices are in ${context?.currency || 'US dollars'}.
+
+${question}`;
+  }
   if (mode === 'design') {
     return `${RULES}
 
@@ -153,7 +225,7 @@ ${ctx}`;
 let running = 0;
 const MAX_PARALLEL = 2;
 
-const SCHEMAS = { design: SCHEMA, ask: SCHEMA, critic: CRITIC_SCHEMA, brief: BRIEF_SCHEMA, proposal: PROPOSAL_SCHEMA };
+const SCHEMAS = { design: SCHEMA, ask: SCHEMA, critic: CRITIC_SCHEMA, brief: BRIEF_SCHEMA, proposal: PROPOSAL_SCHEMA, plant: PLANT_SCHEMA };
 
 export async function askClaude({ mode, question, context, model, proposal }) {
   const bin = claudeBinary();
@@ -194,6 +266,7 @@ export async function askClaude({ mode, question, context, model, proposal }) {
     if (!data || typeof data.answer !== 'string') throw new Error('Permie answered without the structured result. Try again.');
     const result = { answer: scrubDashes(data.answer), actions: (Array.isArray(data.actions) ? data.actions : []).filter(validAction).map((a) => ({ ...a, label: scrubDashes(a.label || ''), why: scrubDashes(a.why || '') })), seconds: Math.round((Date.now() - started) / 1000), costUsd: parsed.total_cost_usd ?? null };
     if (mode === 'critic') result.drop = (Array.isArray(data.drop) ? data.drop : []).filter((i) => Number.isInteger(i) && i >= 0 && i < (proposal || []).length);
+    if (mode === 'plant') Object.assign(result, cleanPlantAnswer(data));
     if (mode === 'brief') result.brief = Object.fromEntries(Object.entries(data.brief || {}).map(([k, v]) => [k, typeof v === 'string' ? scrubDashes(v) : v]));
     return result;
   } finally {
@@ -231,4 +304,51 @@ function friendly(text) {
   if (/rate.?limit|usage limit|quota|too many requests|\b429\b/i.test(t)) return 'Your Claude plan has hit its usage limit for now. Try again later.';
   if (/^\s*[{[]/.test(t) || /JSON|position \d+|Cannot read properties/i.test(t)) return 'Permie answered in a form the app could not read. Try again.';
   return `Permie could not answer: ${t.slice(0, 200) || 'no reply'}`;
+}
+
+// ---------------------------------------------------------------- plant lookup answers
+const str = (v, max = 400) => (typeof v === 'string' && v.trim() ? scrubDashes(v.trim()).slice(0, max) : undefined);
+const numIn = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined);
+const oneOf = (v, field) => (PLANT_FIELDS[field].enum.includes(v) ? v : undefined);
+const months = (v) => (Array.isArray(v) ? [...new Set(v.filter((m) => Number.isInteger(m) && m >= 1 && m <= 12))].sort((a, b) => a - b) : []);
+const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : undefined);
+const pair = (v, lo, hi) => { if (!Array.isArray(v) || v.length !== 2) return undefined; const a = numIn(v[0], lo, hi), b = numIn(v[1], lo, hi); return a == null || b == null ? undefined : [Math.min(a, b), Math.max(a, b)]; };
+const bool = (v) => (typeof v === 'boolean' ? v : undefined);
+const drop = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+
+/** Only well formed values reach the plant editor: known words, numbers in sane ranges, months 1 to 12. */
+export function cleanPlant(p) {
+  if (!p || typeof p !== 'object' || !str(p.name)) return null;
+  const crop = p.crop && typeof p.crop === 'object' ? drop({
+    season: p.crop.season === 'cool' ? 'cool' : 'warm', killC: numIn(p.crop.killC, -40, 15) ?? 0, plantMinC: numIn(p.crop.plantMinC, -5, 35) ?? 10,
+    growMaxC: numIn(p.crop.growMaxC, 10, 50) ?? 30, days: Math.round(numIn(p.crop.days, 10, 400) ?? 70),
+    method: PLANT_FIELDS.crop.properties.method.enum.includes(p.crop.method) ? p.crop.method : 'either',
+    harvestWeeks: Math.round(numIn(p.crop.harvestWeeks, 1, 52) ?? 4), depthCm: numIn(p.crop.depthCm, 0, 30) ?? 1,
+    spacingCm: numIn(p.crop.spacingCm, 1, 500) ?? 30, rowCm: numIn(p.crop.rowCm, 1, 500),
+  }) : undefined;
+  let zoneMin = numIn(p.zoneMin, 0, 13) ?? 4, zoneMax = numIn(p.zoneMax, 0, 14) ?? 9;
+  if (zoneMin > zoneMax) [zoneMin, zoneMax] = [zoneMax, zoneMin];
+  const pz = Array.isArray(p.pz) ? [...new Set(p.pz.filter((z) => Number.isInteger(z) && z >= 0 && z <= 5))].sort() : [];
+  const life = oneOf(p.life, 'life') ?? 'perennial';
+  return drop({
+    name: str(p.name, 80), latin: str(p.latin, 120) ?? '', category: oneOf(p.category, 'category') ?? 'herb',
+    life: life === 'annual' && !crop ? 'perennial' : life,
+    layer: oneOf(p.layer, 'layer') ?? 'herb', form: oneOf(p.form, 'form') ?? 'clump', deciduous: bool(p.deciduous) ?? true,
+    heightM: numIn(p.heightM, 0.01, 120) ?? 1, spreadM: numIn(p.spreadM, 0.01, 60) ?? 1, yearsToMature: numIn(p.yearsToMature, 0.1, 200) ?? 2,
+    zoneMin, zoneMax, chill: pair(p.chill, 0, 3000), heatMaxC: numIn(p.heatMaxC, 15, 55),
+    humidOk: bool(p.humidOk), dryOk: bool(p.dryOk), water: oneOf(p.water, 'water') ?? 'medium', sun: oneOf(p.sun, 'sun') ?? 'full',
+    ph: pair(p.ph, 3, 10), wetOk: bool(p.wetOk), droughtOk: bool(p.droughtOk), spacingM: numIn(p.spacingM, 0.05, 50),
+    firstHarvestYears: numIn(p.firstHarvestYears, 0, 100), stock: str(p.stock, 80), pz: pz.length ? pz : [2],
+    functions: (Array.isArray(p.functions) ? p.functions : []).map((f) => str(f, 40)?.toLowerCase()).filter(Boolean).slice(0, 8),
+    harvest: months(p.harvest), prune: months(p.prune), bloom: months(p.bloom).length ? months(p.bloom) : undefined,
+    leaf: hex(p.leaf) ?? '#4f8a34', flower: hex(p.flower), fruit: hex(p.fruit), costUSD: numIn(p.costUSD, 0, 100000) ?? 10,
+    notes: str(p.notes, 600), caution: str(p.caution, 400), crop,
+  });
+}
+
+/** A plant lookup answer: either the plant, or the candidates an ambiguous name could mean. */
+export function cleanPlantAnswer(data) {
+  const matches = (Array.isArray(data?.matches) ? data.matches : []).map((m) => drop({ name: str(m?.name, 80), latin: str(m?.latin, 120), note: str(m?.note, 160) })).filter((m) => m.name && m.latin).slice(0, 8);
+  const plant = cleanPlant(data?.plant);
+  return matches.length > 1 ? { matches, plant: null } : { matches: [], plant };
 }

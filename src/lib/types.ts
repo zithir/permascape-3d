@@ -284,6 +284,8 @@ export interface Project {
   water?: WaterUse;
   /** pictures under the design, bottom to top (older projects have none: the satellite photo is assumed) */
   imageLayers?: ImageLayer[];
+  /** copies of the designer's own plants (My plants) this design uses, so it opens anywhere */
+  customPlants?: import('./species').Species[];
   /** only in an exported project file: the custom images themselves, as data URLs by file name */
   imageData?: Record<string, string>;
 }
