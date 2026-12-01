@@ -71,6 +71,23 @@ export type FeatureKind = 'path' | 'zone' | 'swale' | 'berm' | 'fence' | 'keylin
 export type SectorType = 'sun-summer' | 'sun-winter' | 'wind' | 'cold-wind' | 'fire' | 'view' | 'noise' | 'wildlife' | 'flood' | 'frost';
 export type Animal = 'chickens' | 'ducks' | 'geese' | 'goats' | 'sheep' | 'pigs' | 'cattle' | 'rabbits' | 'bees';
 
+/** What a fence is built from. An old fence with none is wire netting on posts, as it always was. */
+export type FenceType = 'wire' | 'boards-vertical' | 'boards-horizontal' | 'brick' | 'concrete';
+export const FENCE_TYPES: Record<FenceType, { label: string; height: number; postEvery: number; post: string; priceId: string }> = {
+  wire: { label: 'Green chain-link netting', height: 1.2, postEvery: 2.5, post: 'post', priceId: 'fence' },
+  'boards-vertical': { label: 'Wooden boards, upright', height: 1.8, postEvery: 2.4, post: 'post', priceId: 'fenceBoard' },
+  'boards-horizontal': { label: 'Wooden boards, across', height: 1.8, postEvery: 2.0, post: 'post', priceId: 'fenceBoard' },
+  brick: { label: 'Brick wall', height: 1.5, postEvery: 3.0, post: 'pillar', priceId: 'fenceBrick' },
+  concrete: { label: 'Concrete panels', height: 2.0, postEvery: 2.0, post: 'post', priceId: 'fenceConcrete' },
+};
+export const FENCE_HEIGHT = { min: 0.5, max: 3 };
+/** A fence's type and height, with the defaults an old fence had. */
+export function fenceSpec(f: Pick<Feature, 'fenceType' | 'height'>) {
+  const type: FenceType = f.fenceType && FENCE_TYPES[f.fenceType] ? f.fenceType : 'wire';
+  const height = Math.max(FENCE_HEIGHT.min, Math.min(FENCE_HEIGHT.max, f.height ?? FENCE_TYPES[type].height));
+  return { ...FENCE_TYPES[type], type, height, height0: FENCE_TYPES[type].height };
+}
+
 export interface Feature {
   id: string;
   kind: FeatureKind;
@@ -78,7 +95,8 @@ export interface Feature {
   points: [number, number][];
   width?: number; // path width, swale/berm width
   depth?: number; // swale depth
-  height?: number; // berm height
+  height?: number; // berm height, fence height
+  fenceType?: FenceType;
   zone?: number; // permaculture zone 0 to 5
   color?: string;
   notes?: string;

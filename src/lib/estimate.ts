@@ -1,7 +1,7 @@
 // What the design costs to install, line by line and year by year, from unit prices the
 // designer can set for their area. Only proposed work is priced: what is already on the land
 // is not. Pure functions, run by the Budget page, the report, the AI context and the tests.
-import type { Feature, SiteObject } from './types.ts';
+import { fenceSpec, type Feature, type SiteObject } from './types.ts';
 import { LIBRARY_BY_ID } from './library.ts';
 import { polylineLength, polygonArea } from './terrain.ts';
 
@@ -10,7 +10,10 @@ import { polylineLength, polygonArea } from './terrain.ts';
  * They are starting points: every one is editable on the Budget page and saved with the project.
  */
 export const PRICE_ITEMS: { id: string; label: string; unit: 'm' | 'm2' | 'm3' | 'L' | 'each'; value: number; note: string }[] = [
-  { id: 'fence', label: 'Fencing (woven wire, posts, gates)', unit: 'm', value: 13, note: 'about $4 a foot installed' },
+  { id: 'fence', label: 'Fencing (chain-link or woven wire, posts, gates)', unit: 'm', value: 13, note: 'about $4 a foot installed' },
+  { id: 'fenceBoard', label: 'Wooden board fence', unit: 'm', value: 70, note: 'about $21 a foot installed, 1.8 m (6 ft) high' },
+  { id: 'fenceBrick', label: 'Brick garden wall', unit: 'm', value: 400, note: 'about $120 a foot built, 1.5 m (5 ft) high' },
+  { id: 'fenceConcrete', label: 'Concrete panel fence', unit: 'm', value: 150, note: 'about $45 a foot installed, 2 m (6.5 ft) high' },
   { id: 'path', label: 'Paths (gravel or woodchip)', unit: 'm2', value: 25, note: 'about $2.30 a sq ft' },
   { id: 'earthwork', label: 'Excavator earthworks', unit: 'm3', value: 16, note: 'about $12 a cubic yard moved' },
   { id: 'mobilize', label: 'Bringing in a machine', unit: 'each', value: 600, note: 'once per year with earthworks' },
@@ -78,7 +81,12 @@ export function estimate(objects: SiteObject[], features: Feature[], prices: Rec
   // lines and areas
   for (const f of features.filter(isProposed)) {
     const ph = phaseOf(f), len = polylineLength(f.points);
-    if (f.kind === 'fence') add('Fencing', 'Fencing', len, 'm', P.fence, ph, [f.id]);
+    if (f.kind === 'fence') {
+      // priced per metre at the type's usual height, scaled for a taller or lower one
+      const sp = fenceSpec(f), id = sp.priceId;
+      const item = id === 'fence' ? 'Fencing' : PRICE_ITEMS.find((p) => p.id === id)!.label;
+      add('Fencing', item, len, 'm', +((P[id] ?? DEFAULT_PRICES[id]) * (sp.height / sp.height0)).toFixed(2), ph, [f.id]);
+    }
     else if (f.kind === 'paddock') add('Fencing', 'Paddock fencing', len + Math.hypot(f.points[0][0] - f.points[f.points.length - 1][0], f.points[0][1] - f.points[f.points.length - 1][1]), 'm', P.fence, ph, [f.id]);
     else if (f.kind === 'path') add('Access', 'Paths', len * (f.width ?? 1.5), 'm2', P.path, ph, [f.id]);
     else if (f.kind === 'swale' || f.kind === 'berm') add('Earthworks', f.kind === 'swale' ? 'Swales' : 'Berms', len * (f.width ?? 1.2) * (f.depth ?? f.height ?? 0.5), 'm3', P.earthwork, ph, [f.id]);

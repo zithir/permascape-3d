@@ -300,6 +300,7 @@ export default function App() {
   const inPhase = (x: { status?: string; phase?: number }) => x.status === 'existing' || (x.phase ?? 1) <= phaseShown;
   const shownObjects = useMemo(() => (design ? (phaseShown >= 3 ? design.objects : design.objects.filter(inPhase)) : []), [design?.objects, phaseShown]);
   const shownFeatures = useMemo(() => (design ? (phaseShown >= 3 ? design.features : design.features.filter(inPhase)) : []), [design?.features, phaseShown]);
+  const shownFences = useMemo(() => (settings.layers.paths ? shownFeatures.filter((f) => f.kind === 'fence') : []), [shownFeatures, settings.layers.paths]);
 
   // ---------------------------------------------------------------- pictures under the design
   const images: ImageLayer[] = design?.images || [];
@@ -740,7 +741,7 @@ export default function App() {
       return;
     }
     if (t === 'fence') {
-      const f: Feature = { id: uid(), kind: 'fence', name: `Fence ${features.filter((x) => x.kind === 'fence').length + 1}`, points: pts };
+      const f: Feature = { id: uid(), kind: 'fence', name: `Fence ${features.filter((x) => x.kind === 'fence').length + 1}`, points: pts, fenceType: opts.fenceType, height: opts.fenceHeight };
       commit({ features: [...features, f] }); if (select) setSel({ kind: 'feature', id: f.id });
       return;
     }
@@ -1535,7 +1536,7 @@ export default function App() {
             <Viewport3D
               ref={viewport}
               grid={grid} exaggeration={settings.exaggeration} mapCanvas={mapCanvas} mapVersion={mapVersion}
-              objects={shownObjects} modelCtx={modelCtx} selectedId={sel?.kind === 'object' ? sel.id : null} layers={settings.layers}
+              objects={shownObjects} fences={shownFences} selectedFeatureId={sel?.kind === 'feature' ? sel.id : null} modelCtx={modelCtx} selectedId={sel?.kind === 'object' ? sel.id : null} layers={settings.layers}
               tool={tool} brush={{ size: opts.brushSize, strength: opts.brushStrength, flattenHeight: opts.flattenHeight }}
               sun={sun} water={water} showGrid={settings.grid} overlayLines={overlayLines}
               onHeightsCommit={(h) => commit({ heights: h })}
