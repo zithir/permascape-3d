@@ -15,7 +15,7 @@ import { ModelContext, plantSize } from '../lib/models';
 import { uid } from '../lib/api';
 import { advise, rangesText, SiteClimate, doyLabel } from '../lib/advisor';
 import type { Tool, WaterSettings } from './Viewport3D';
-import { SidebarPanel, Slider, Field, inputCls, Toggle, Btn, Stat, ConfirmBtn, Segmented, SearchSelect, SearchOption } from './ui';
+import { SidebarPanel, Slider, Field, inputCls, NumberInput, Toggle, Btn, Stat, ConfirmBtn, Segmented, SearchSelect, SearchOption } from './ui';
 import { guildSpecies, hedgeSpecies, SECTOR_STYLE, ANIMALS, bearing, effectiveZone, FitFn } from '../lib/permaculture';
 import { soilColor } from '../lib/mapTexture';
 import { floodOnSite } from '../lib/checks';
@@ -429,14 +429,14 @@ export function ObjectPanel({ o, onChange, onDelete, onDuplicate, site, units, c
       )}
       <div className="grid grid-cols-2 gap-2">
         <Field label={o.type === 'plant' ? 'Planted' : 'Built'}><input type="date" value={o.planted || ''} onChange={(e) => onChange({ planted: e.target.value })} className={inputCls} /></Field>
-        <Field label="Cost ($)"><input type="number" min={0} value={o.cost ?? (sp ? sp.costUSD : '')} onChange={(e) => onChange({ cost: e.target.value === '' ? undefined : Number(e.target.value) })} className={inputCls} /></Field>
+        <Field label="Cost ($)"><NumberInput key={o.id} value={o.cost ?? sp?.costUSD} onChange={(cost) => onChange({ cost })} onClear={() => onChange({ cost: undefined })} data-cost /></Field>
       </div>
       <Field label={o.type === 'plant' ? 'Source (nursery, seed lot)' : 'Supplier or builder'}><input value={o.source || ''} onChange={(e) => onChange({ source: e.target.value })} className={inputCls} /></Field>
 
       {['building', 'greenhouse', 'garden'].includes(o.type) && (() => {
         const u = units === 'imperial' ? 'ft' : 'm';
         const num = (label: string, v: number, min: number, set: (m: number) => void) => (
-          <Field label={`${label} (${u})`}><input type="number" step={units === 'imperial' ? 0.5 : 0.1} min={lenIn(min, units)} value={lenIn(v, units)} onChange={(e) => set(Math.max(min, lenOut(Number(e.target.value), units)))} className={inputCls} data-dim={label.toLowerCase()} /></Field>
+          <Field label={`${label} (${u})`}><NumberInput key={o.id} step={units === 'imperial' ? 0.5 : 0.1} min={lenIn(min, units)} value={lenIn(v, units)} onChange={(n) => set(Math.max(min, lenOut(n, units)))} data-dim={label.toLowerCase()} /></Field>
         );
         return (
           <div className="grid grid-cols-2 gap-2">
@@ -608,7 +608,7 @@ export function FeaturePanel({ f, onChange, onDelete, onDuplicate, units, onGuid
                   {(Object.keys(ANIMALS) as Animal[]).filter((k) => k !== 'bees').map((k) => <option key={k} value={k}>{ANIMALS[k].label}</option>)}
                 </select>
               </Field>
-              <Field label="How many"><input type="number" min={0} value={f.head ?? 0} onChange={(e) => onChange({ head: Math.max(0, Number(e.target.value)) })} className={inputCls} /></Field>
+              <Field label="How many"><NumberInput key={f.id} value={f.head ?? 0} onChange={(head) => onChange({ head })} /></Field>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <Stat label="Area" value={fmtArea(a, units)} sub={need ? `${Math.round((a / need) * 100)}% of what they need` : ''} />

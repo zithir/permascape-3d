@@ -37,6 +37,35 @@ export const Field = ({ label, children }: { label: string; children: React.Reac
 
 export const inputCls = 'w-full bg-zinc-950/70 border border-zinc-700/70 rounded-lg px-2.5 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-emerald-400/70 focus:ring-2 focus:ring-emerald-400/15 transition';
 
+/** A number box (0 and up) you can empty and retype. What is typed stays as typed until you leave the box;
+ *  only valid numbers reach the design. Letters and signs are ignored, and a box left empty or below `min`
+ *  goes back to its value, unless `onClear` says that empty means something. */
+export function NumberInput({ value, onChange, onClear, min = 0, step, ...rest }: {
+  value: number | undefined; onChange: (v: number) => void; onClear?: () => void; min?: number; step?: number;
+} & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'min' | 'step' | 'type'>) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const before = useRef(value); // the value when this edit began
+  const edit = (el: HTMLInputElement) => {
+    if (draft === null) before.current = value;
+    setDraft(el.value);
+    if (el.validity.badInput) return; // half typed, such as a lone decimal point
+    if (el.value === '') {
+      if (onClear) onClear();
+      // backspacing 10 passes through 1: an emptied box gives the 10 back
+      else if (before.current !== undefined && before.current !== value) onChange(before.current);
+      return;
+    }
+    const v = Number(el.value);
+    if (Number.isFinite(v) && v >= min) onChange(v);
+  };
+  return (
+    <input {...rest} type="number" min={min} step={step} value={draft ?? value ?? ''} className={inputCls}
+      onBeforeInput={(e) => { const typed = (e as unknown as { data?: string | null }).data; if (typed && !/^[\d.,\s]*$/.test(typed)) e.preventDefault(); }}
+      onChange={(e) => edit(e.target)}
+      onBlur={(e) => { if (e.target.validity.badInput) e.target.value = ''; setDraft(null); }} />
+  );
+}
+
 export const Toggle = ({ label, checked, onChange, id }: { label: string; checked: boolean; onChange: (v: boolean) => void; id: string }) => (
   <label htmlFor={id} className="flex items-center justify-between gap-3 cursor-pointer select-none group">
     <span className="text-[13px] text-zinc-200">{label}</span>

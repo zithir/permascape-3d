@@ -473,6 +473,28 @@ try {
     const sec2 = (await state()).features.filter((f) => f.kind === 'sector' && f.name.includes('sun'));
     check('and follow it when it moves', sec2.every((f) => Math.hypot(f.points[0][0] - h2.x, f.points[0][1] - h2.y) < 0.1) && Math.hypot(h2.x - house.x, h2.y - house.y) > 3);
     check('the building editor speaks feet', !!(await until(`!!document.querySelector('[data-dim=width]') && document.body.innerText.includes('Width (ft)')`, 3000)));
+    {
+      // real key presses, as a person types: clear the box, try a letter, type a new number
+      const val = () => js(`document.querySelector('[data-dim=width]').value`);
+      const width = async () => (await state()).objects.find((o) => o.id === house.id).width;
+      const press = async (k) => { await send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, text: k, unmodifiedText: k }); await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k }); await sleep(60); };
+      const erase = async () => { for (let i = 0; i < 6; i++) { await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 }); await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 }); await sleep(40); } };
+      const blur = async () => { await js('document.activeElement.blur()'); await sleep(100); };
+      const w0 = await width(), v0 = await val();
+      await js(`document.querySelector('[data-dim=width]').focus()`);
+      await erase();
+      check('a size box can be emptied without changing the building', (await val()) === '' && Math.abs((await width()) - w0) < 0.02, `"${await val()}", ${await width()} m`);
+      await blur();
+      check('left empty, it shows its value again', (await val()) === v0, `${v0} -> ${await val()}`);
+      await js(`document.querySelector('[data-dim=width]').focus()`);
+      await erase();
+      for (const k of '3e-x2.5') await press(k);
+      check('letters and signs are ignored while a new size is typed', (await val()) === '32.5' && Math.abs((await width()) - 32.5 / 3.28084) < 0.01, `"${await val()}", ${await width()} m`);
+      await erase();
+      for (const k of '0.2') await press(k);
+      await blur();
+      check('a size below the smallest allowed is ignored', (await val()) === '32.5' || (await val()) === v0, await val());
+    }
     check('every element can be existing or in year 1, 2 or 3', !!(await until(`!!document.querySelector('[data-status-phase]')`, 2000)));
   }
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
