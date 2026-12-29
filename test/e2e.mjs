@@ -575,6 +575,8 @@ try {
     check('the map side can switch to another layer', (await js(`document.querySelector('[data-match-ref]').value`)) === 'design');
     await js(`(() => { const s = document.querySelector('[data-match-ref]'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(s, 'satellite'); s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await sleep(300);
+    // the window slides in: until it stands still, a spot measured on it is not where the click will land
+    await until(`document.querySelector('[data-match-modal]').getAnimations({ subtree: true }).every((a) => a.playState === 'finished')`, 5000);
     // on a rectangle a picture pixel lands at the bilinear point
     const at = (q, u, v) => {
       const top = [q[0][0] + (q[1][0] - q[0][0]) * u, q[0][1] + (q[1][1] - q[0][1]) * u], bot = [q[3][0] + (q[2][0] - q[3][0]) * u, q[3][1] + (q[2][1] - q[3][1]) * u];
