@@ -121,6 +121,12 @@ Projects are JSON files in `data/projects`.
   sun hours for the timeline's date with shade from hills, trees and buildings. Contours.
 - **Timeline:** real sun position for any date and time (live shadows), and a growth slider
   up to 30 years ahead. Deciduous trees go bare in winter, colour in fall, blossom and fruit.
+- **Plant models:** each kind of plant has its own natural-looking 3D model: trees with a real
+  branching frame, their own bark and leafy twigs, conifers with drooping boughs, palms, bamboo, canes, vines on a trellis, rosettes,
+  grasses, corn, ground covers, and garden beds planted in rows with their crop. The look comes from the
+  Latin name's genus (`src/lib/plantLooks.ts`), so your own plants get one too; the shapes are
+  grown in `src/lib/plantGeometry.ts`, and their leaves, blossom and bark are painted in code in
+  `src/lib/plantTextures.ts`, so there are no picture files to download or license.
 - **Plant record:** species, zone fit, planted date, source, cost, notes, and a journal.
   **Tasks** for the month come from each plant's prune and harvest months; ticking one logs it.
 - **Existing or proposed, and build years:** every element is existing (kept, not priced) or

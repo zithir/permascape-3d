@@ -1,13 +1,14 @@
-// Stylised low-poly models for every placeable thing. Geometries and materials are shared,
-// so a site with hundreds of trees stays cheap.
+// Models for every placeable thing: simple shapes for what is built, natural ones for what grows. Geometries and materials are shared,
+// so a site with hundreds of trees stays cheap. The plants' shapes are grown in plantGeometry.ts;
+// here they get their size, their season and their colour.
 import * as THREE from 'three';
 import { elevationOf, type SiteObject } from './types.ts';
-import { SPECIES_BY_ID, growthFraction, leafState, seasonalMonth, type Species } from './plants.ts';
+import { SPECIES_BY_ID, growthFraction, leafState, seasonalMonth } from './plants.ts';
+import { VARIANTS, cropRows, plantShape, type PartName, type PlantShape } from './plantGeometry.ts';
+import { rng } from './plantLooks.ts';
+import { picture } from './plantTextures.ts';
 
 const geo = {
-  trunk: new THREE.CylinderGeometry(0.35, 0.5, 1, 7).translate(0, 0.5, 0),
-  blob: new THREE.IcosahedronGeometry(1, 1),
-  blob0: new THREE.IcosahedronGeometry(1, 0),
   cone: new THREE.ConeGeometry(1, 1, 8).translate(0, 0.5, 0),
   disc: new THREE.CylinderGeometry(1, 1, 1, 16).translate(0, 0.5, 0),
   box: new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
@@ -47,13 +48,6 @@ function part(g: THREE.BufferGeometry, m: THREE.Material, sx: number, sy: number
   return mesh;
 }
 
-// deterministic pseudo random per object, so fruit does not jump around between frames
-function rng(seed: string) {
-  let h = 2166136261;
-  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
-  return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; };
-}
-
 export interface ModelContext {
   viewDate: Date; // the moment the design is shown at (today plus the timeline offset)
   lat: number | null;
@@ -72,8 +66,86 @@ export function plantSize(o: SiteObject, ctx: ModelContext) {
   return { sp, age, f, height: sp.heightM * f * o.scale, spread: sp.spreadM * f * o.scale };
 }
 
+/**
+ * What plants are painted with: a picture times the shape's own colours times `color`. Leaves are
+ * single sheets lit by the direction their crown faces, so three.js must not flip the light on
+ * their backs, and some light comes through a leaf from behind instead of leaving it black.
+ */
+const plantMats = new Map<string, THREE.Material>();
+const LIGHT_THROUGH = THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+  'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
+  'float dotNL = saturate( dot( geometryNormal, directLight.direction ) * 0.72 + 0.28 );',
+).replace(
+  'reflectedLight.directSpecular += irradiance * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material );',
+  '', // leaves are dull, and a crown is a great many overlapping pixels: skip the shine
+);
+function plantMat(pic: PlantShape['pictures'][PartName] = null, color = '#ffffff', rough = 0.85, leafy = false) {
+  const key = `${pic?.name}|${pic?.dense}|${color}|${rough}|${leafy}`;
+  let m = plantMats.get(key);
+  if (!m) {
+    const map = pic ? picture(pic.name, pic.dense) : null, cutOut = !!map && (leafy || pic?.name === 'blossom'), sprays = cutOut && !['vein', 'ruffle', 'banana', 'blade', 'pad', 'feather', 'frond'].includes(pic!.name);
+    m = new THREE.MeshStandardMaterial({
+      color, map, vertexColors: true, roughness: rough, metalness: 0, side: THREE.DoubleSide,
+      alphaTest: cutOut ? 0.42 : 0, alphaToCoverage: cutOut,
+      // soft leaf edges are written by coverage; keep the picture itself opaque, or the page shows through
+      ...(cutOut ? { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor } : {}),
+      bumpMap: map && !cutOut ? map : null, bumpScale: 2.5,
+    });
+    m.onBeforeCompile = (shader) => {
+      let f = shader.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
+      // one shadow sample instead of a soft edge's many: among leaves nobody sees the difference, and a wood draws a third faster
+      if (sprays) f = '#undef SHADOWMAP_TYPE_PCF_SOFT\n' + f.replace('#include <lights_physical_pars_fragment>', LIGHT_THROUGH)
+        // light that has bounced from leaf to leaf reaches the shaded side of a crown too
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n\treflectedLight.indirectDiffuse *= 1.7;');
+      // far away a cut-out picture blurs below the cut and the tree would thin to nothing: make up for it
+      if (cutOut) f = f.replace('#include <alphatest_fragment>', 'vec2 leafDx = dFdx( vMapUv * 512.0 ), leafDy = dFdy( vMapUv * 512.0 );\n\tdiffuseColor.a *= 1.0 + max( 0.0, 0.5 * log2( max( dot( leafDx, leafDx ), dot( leafDy, leafDy ) ) ) ) * 0.2;\n\t#include <alphatest_fragment>');
+      shader.fragmentShader = f;
+    };
+    m.customProgramCacheKey = () => `plant|${leafy}|${cutOut}|${sprays}`;
+    plantMats.set(key, m);
+  }
+  return m;
+}
+
+/**
+ * A leaf colour as it looks outdoors: the record's colours are bright enough to tell plants apart in
+ * a list, real foliage is duller and leans to olive. Plants of a species differ a touch, as in a real row.
+ */
+function leafTint(color: string, variant: number) {
+  const c = new THREE.Color(color), hsl = { h: 0, s: 0, l: 0 };
+  c.getHSL(hsl, THREE.SRGBColorSpace);
+  const green = hsl.h > 0.17 && hsl.h < 0.45;
+  if (green) hsl.h += (0.245 - hsl.h) * (hsl.h > 0.33 ? 0.6 : 0.4);
+  hsl.h += [0, 0.008, -0.008][variant % 3];
+  return '#' + c.setHSL(hsl.h, hsl.s * (green ? 0.8 : 0.88), hsl.l + Math.max(0, 0.5 - hsl.l) * 0.55 + [0, 0.02, -0.02][variant % 3], THREE.SRGBColorSpace).getHexString();
+}
+
+const WOODY = ['tree', 'bush', 'cane', 'conifer', 'trellis'];
+const noPick = () => {};
+const inv = new THREE.Matrix4(), ray = new THREE.Ray(), ball = new THREE.Sphere(new THREE.Vector3(), 1), hitAt = new THREE.Vector3();
+
+/**
+ * Clicks on a plant are tested against an egg round its leaves and a post for its stem, not its
+ * thousands of small leaves: quick on a full site, and a thin plant (an onion, a bare tree) is as
+ * easy to grab as a dense one.
+ */
+function pickable(g: THREE.Group, shape: PlantShape, k: number) {
+  const r = Math.max(0.15, shape.crown.r * k * 0.92), y = shape.crown.y * k, ry = Math.max(0.08, shape.crown.ry * k);
+  const eggs = [{ y, ry, r }];
+  if (y - ry > 0.3) eggs.push({ y: y / 2, ry: y / 2, r: Math.max(0.12, r * 0.14) });
+  g.raycast = (caster, hits) => {
+    for (const e of eggs) {
+      inv.makeScale(e.r, e.ry, e.r).setPosition(0, e.y, 0).premultiply(g.matrixWorld).invert();
+      ray.copy(caster.ray).applyMatrix4(inv);
+      if (!ray.intersectSphere(ball, hitAt)) continue;
+      const point = hitAt.clone().applyMatrix4(inv.invert()), distance = caster.ray.origin.distanceTo(point);
+      if (distance >= caster.near && distance <= caster.far) hits.push({ distance, point, object: g });
+    }
+  };
+}
+
 function buildPlant(o: SiteObject, ctx: ModelContext, g: THREE.Group) {
-  const { sp, age, height: H, spread: S } = plantSize(o, ctx);
+  const { sp, age, f, height: H } = plantSize(o, ctx);
   if (age < 0) {
     // planned but not planted yet at this point on the timeline: a marker only
     g.add(part(geo.ring, ghostMat, Math.max(0.4, sp.spreadM * 0.12), 1, Math.max(0.4, sp.spreadM * 0.12), 0, 0.05, 0));
@@ -82,87 +154,60 @@ function buildPlant(o: SiteObject, ctx: ModelContext, g: THREE.Group) {
   if (H < 2.5 && (sp.layer === 'canopy' || sp.layer === 'subcanopy' || sp.layer === 'shrub')) {
     // a young tree is tiny on a big site: mark its planting circle so it can be seen and grabbed
     g.add(part(geo.ring, mat(sp.leaf, { emissive: '#0a2a10' }), Math.max(0.6, sp.spreadM * 0.15), 1, Math.max(0.6, sp.spreadM * 0.15), 0, 0.06, 0));
-    g.add(part(geo.disc, mat('#6b4a2e'), Math.max(0.5, sp.spreadM * 0.13), 0.04, Math.max(0.5, sp.spreadM * 0.13)));
+    g.add(part(geo.disc, mat('#463729', { rough: 1 }), Math.max(0.5, sp.spreadM * 0.13), 0.04, Math.max(0.5, sp.spreadM * 0.13)));
   }
+  const rand = rng(o.id), variant = Math.floor(rand() * VARIANTS), turn = rand() * Math.PI * 2;
+  const shape = plantShape(sp, variant, f < 0.45);
+  const { look, parts } = shape;
   const nMonth = seasonalMonth(ctx.viewDate.getMonth() + 1, ctx.lat);
   const state = leafState(sp, nMonth);
-  const foliage = state === 'fall' ? sp.fall || sp.leaf : state === 'bloom' ? mixHex(sp.leaf, sp.flower || '#ffffff', 0.55) : sp.leaf;
-  const leafM = mat(o.color || foliage);
-  const bark = mat('#5b4532');
-  const R = S / 2;
-  const tree = sp.layer === 'canopy' || sp.layer === 'subcanopy';
-  if (tree) {
-    const trunkH = sp.form === 'palm' ? H * 0.88 : sp.form === 'conical' ? H * 0.18 : H * 0.42;
-    const tr = Math.max(0.05, S * 0.035);
-    g.add(part(geo.trunk, bark, tr, trunkH, tr));
-    if (state === 'bare') {
-      const rand = rng(o.id);
-      for (let k = 0; k < 5; k++) {
-        const b = part(geo.trunk, bark, tr * 0.45, H * 0.45, tr * 0.45, 0, trunkH * 0.85, 0);
-        b.rotation.set((rand() - 0.5) * 1.3, rand() * Math.PI * 2, (rand() - 0.5) * 1.3);
-        g.add(b);
-      }
-      return;
-    }
-    const top = H - trunkH;
-    switch (sp.form) {
-      case 'conical': g.add(part(geo.cone, leafM, R, H * 0.85, R, 0, H * 0.15, 0)); break;
-      case 'columnar': g.add(part(geo.blob, leafM, R, top * 0.6, R, 0, trunkH + top * 0.45, 0)); break;
-      case 'spreading': g.add(part(geo.blob, leafM, R, top * 0.5, R, 0, trunkH + top * 0.5, 0)); break;
-      case 'vase': g.add(part(geo.blob, leafM, R, top * 0.5, R, 0, trunkH + top * 0.55, 0)); break;
-      case 'weeping':
-        g.add(part(geo.blob, leafM, R, top * 0.62, R, 0, trunkH + top * 0.32, 0));
-        break;
-      case 'palm': {
-        const rand = rng(o.id);
-        for (let k = 0; k < 7; k++) {
-          const leaf = part(geo.box, leafM, R * 0.25, 0.08, R, 0, H * 0.92, 0);
-          leaf.geometry = geo.box;
-          leaf.rotation.set(-0.5 - rand() * 0.3, (k / 7) * Math.PI * 2, 0);
-          leaf.position.y = trunkH;
-          g.add(leaf);
-        }
-        break;
-      }
-      default: g.add(part(geo.blob, leafM, R, top * 0.58, R, 0, trunkH + top * 0.45, 0));
-    }
-  } else if (sp.form === 'mat') {
-    g.add(part(geo.disc, leafM, R, Math.max(0.03, H), R));
-  } else if (sp.form === 'vine') {
-    const post = mat('#7a5c3e');
-    g.add(part(geo.box, post, 0.1, Math.max(0.8, sp.heightM * o.scale), 0.1, -R, 0, 0));
-    g.add(part(geo.box, post, 0.1, Math.max(0.8, sp.heightM * o.scale), 0.1, R, 0, 0));
-    g.add(part(geo.box, post, R * 2 + 0.1, 0.06, 0.06, 0, Math.max(0.8, sp.heightM * o.scale) - 0.06, 0));
-    if (state !== 'bare') g.add(part(geo.blob, leafM, R, H * 0.3, Math.max(0.3, R * 0.25), 0, H * 0.72, 0));
-  } else {
-    // shrubs, clumps and the root layer
-    if (state === 'bare' && sp.layer !== 'shrub') return addFruitAndBloom(o, sp, g, nMonth, age, 0, 0);
-    const rand = rng(o.id);
-    const n = sp.form === 'clump' ? 4 : 3;
-    for (let k = 0; k < n; k++) {
-      const a = (k / n) * Math.PI * 2 + rand();
-      const rr = R * 0.45;
-      const m = state === 'bare' ? mat('#6b5a45') : leafM;
-      g.add(part(sp.form === 'clump' ? geo.blob0 : geo.blob, m, R * 0.62, H * 0.55, R * 0.62, Math.cos(a) * rr, H * 0.45, Math.sin(a) * rr));
-    }
-  }
-  addFruitAndBloom(o, sp, g, nMonth, age, R, H);
-}
+  const woody = WOODY.includes(look.habit);
+  // a crop's record has no months, as they depend on the site: it flowers and ripens by its age
+  const grown = sp.crop && state !== 'bare' ? (age * 365.25) / sp.crop.days : 0;
+  const blooming = !!sp.flower && (sp.bloom?.length ? sp.bloom.includes(nMonth) && age >= Math.min(0.5, sp.yearsToMature / 2) : grown > 0.7);
+  const fruiting = sp.harvest.length ? sp.harvest.includes(nMonth) && age >= Math.min(2, sp.yearsToMature * 0.45) : grown >= 1;
+  // hazel, forsythia and cornelian cherry flower on bare branches, before any leaf
+  const bare = state === 'bare' || (state === 'bloom' && woody && sp.deciduous && [12, 1, 2, 3].includes(nMonth));
 
-function addFruitAndBloom(o: SiteObject, sp: Species, g: THREE.Group, nMonth: number, age: number, R: number, H: number) {
-  const fruiting = sp.fruit && sp.harvest.includes(nMonth) && age >= Math.min(2, sp.yearsToMature * 0.45);
-  const blooming = sp.flower && sp.bloom?.includes(nMonth) && age >= 0.5;
-  if (!(fruiting || blooming) || R <= 0) return;
-  const rand = rng(o.id + nMonth);
-  const color = fruiting ? sp.fruit! : sp.flower!;
-  const n = fruiting ? 14 : 22;
-  const size = Math.max(0.05, Math.min(0.18, R * 0.06));
-  const cy = sp.layer === 'canopy' || sp.layer === 'subcanopy' ? H * 0.68 : H * 0.5;
-  for (let k = 0; k < n; k++) {
-    const th = rand() * Math.PI * 2, ph = Math.acos(rand() * 1.6 - 0.8);
-    g.add(part(geo.dot, mat(color, { flat: true, rough: 0.5 }), size, size, size,
-      Math.sin(ph) * Math.cos(th) * R * 0.95, cy + Math.cos(ph) * H * 0.25, Math.sin(ph) * Math.sin(th) * R * 0.95));
+  const k = f * o.scale;
+  const body = new THREE.Group();
+  body.scale.setScalar(k);
+  if (look.habit !== 'trellis') body.rotation.y = turn; // a trellis runs the way the person turned it
+  g.add(body);
+  const show = (name: PartName, m: THREE.Material, to: THREE.Object3D = body) => {
+    const shapeOf = parts[name];
+    if (!shapeOf) return;
+    const mesh = new THREE.Mesh(shapeOf, m);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.raycast = noPick;
+    to.add(mesh);
+  };
+  // stakes and trellises are full size from the first day
+  if (parts.posts) {
+    const posts = new THREE.Group();
+    posts.scale.setScalar(o.scale);
+    posts.rotation.y = body.rotation.y;
+    g.add(posts);
+    show('posts', plantMat(null), posts);
   }
+  pickable(g, shape, k);
+
+  const { pictures: pic } = shape, wood = () => show('wood', plantMat(pic.wood)), leaves = (color: string) => show('leaves', plantMat(pic.leaves, color, 0.8, true));
+  // a fruit tree in full blossom hides its young leaves
+  const smothered = state === 'bloom' && blooming && !!look.showy && sp.deciduous;
+  if (woody && (bare || smothered)) { wood(); show('twigs', plantMat(null)); }
+  else if (bare) {
+    // herbs die back to dry stalks and leaves, so the spot can still be seen in winter
+    body.scale.y *= look.habit === 'pole' ? 1 : 0.45;
+    if (look.habit !== 'pole') leaves('#a89468');
+    show('wood', plantMat(null, '#b8a078'));
+  } else {
+    leaves(o.color || leafTint(state === 'fall' ? sp.fall || sp.leaf : sp.leaf, variant));
+    wood();
+  }
+  if (blooming) show('flowers', plantMat(pic.flowers ?? null, '#ffffff', 0.75, true));
+  if (fruiting) show('fruit', plantMat(null, '#ffffff', 0.42));
 }
 
 /** How far the roof rises above the walls: a gable peaks over the middle, a single slope climbs the full width. */
@@ -341,13 +386,16 @@ function buildStructure(o: SiteObject, g: THREE.Group, elev: number) {
     case 'garden': {
       g.add(part(geo.box, mat('#6b4a2e'), w, 0.4 + sink, d, 0, -sink, 0));
       g.add(part(geo.box, mat('#3b2a1c'), w - 0.15, 0.02, d - 0.15, 0, 0.4, 0));
-      const rows = Math.max(1, Math.floor(w / 0.6));
-      for (let k = 0; k < rows; k++) {
-        const x = -w / 2 + (k + 0.5) * (w / rows);
-        const crop = o.crop ? SPECIES_BY_ID[o.crop] : null;
-        const col = crop ? (k % 2 ? crop.leaf : crop.fruit || crop.flower || crop.leaf) : (k % 2 ? '#5a9a3a' : '#7ab648');
-        const h = crop ? Math.min(1.5, Math.max(0.15, crop.heightM * 0.6)) : 0.25;
-        g.add(part(geo.box, mat(col), Math.min(0.35, w / rows * 0.6), h, d - 0.5, x, 0.42, 0));
+      // the crop itself, in rows; a bed with nothing chosen yet shows salad
+      const crop = (o.crop && SPECIES_BY_ID[o.crop]) || SPECIES_BY_ID.lettuce;
+      const rows = cropRows(crop, w, d);
+      for (const [name, geometry] of Object.entries(rows)) {
+        const pic = plantShape(crop, 0, true).pictures[name as PartName] ?? null;
+        const mesh = new THREE.Mesh(geometry, name === 'leaves' ? plantMat(pic, leafTint(crop.leaf, 0), 0.8, true) : plantMat(pic, '#ffffff', name === 'fruit' ? 0.42 : 0.8, name === 'flowers'));
+        mesh.position.y = 0.41;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        g.add(mesh);
       }
       break;
     }
@@ -432,7 +480,3 @@ export function buildObject(o: SiteObject, ctx: ModelContext, selected: boolean)
   return g;
 }
 
-function mixHex(a: string, b: string, t: number) {
-  const ca = new THREE.Color(a), cb = new THREE.Color(b);
-  return '#' + ca.lerp(cb, t).getHexString();
-}
